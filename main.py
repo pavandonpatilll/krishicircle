@@ -25,8 +25,7 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="KrishiCircle API", version="1.2.0")
 
-# Optional VS Code Live Server support.
-# Recommended: open http://127.0.0.1:8000 directly.
+# CORS allows the separate frontend (Render Static Site) and local VS Code Live Server.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -321,7 +320,15 @@ class AdminSetupIn(BaseModel):
 
 @app.get("/")
 def home():
-    return FileResponse(BASE / "index.html")
+    # Backend root is an API status page, not the user-facing frontend.
+    return {
+        "status": "ok",
+        "service": "KrishiCircle Backend API",
+        "message": "Backend is running. Open the frontend to use KrishiCircle.",
+        "frontend": "https://krishicircle-frontend.onrender.com",
+        "health": "/api/health",
+        "api_docs": "/docs"
+    }
 
 
 @app.get("/admin.html")
