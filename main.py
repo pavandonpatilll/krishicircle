@@ -1,31 +1,42 @@
-
+import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
-import sqlite3
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+try:
+    import firebase_admin  # type: ignore[import-not-found]
+    from firebase_admin import credentials, firestore  # type: ignore[import-not-found]
+except ModuleNotFoundError:
+    firebase_admin = None
+    credentials = None
+    firestore = None
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 # --------------------------------------------------
-# APP CONFIGURATION
+# KRISHICIRCLE - FIRESTORE BACKEND
+# All core application records are stored in Cloud Firestore.
 # --------------------------------------------------
 
 BASE = Path(__file__).resolve().parent
-DB = BASE / "farmer_social.db"
 UPLOAD_DIR = BASE / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="KrishiCircle API", version="1.2.0")
+FRONTEND_URL = os.getenv(
+    "FRONTEND_URL",
+    "https://krishicircle-frontend.onrender.com"
+).rstrip("/")
 
-# CORS allows the separate frontend (Render Static Site) and local VS Code Live Server.
+app = FastAPI(title="KrishiCircle API", version="2.0.0")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -37,7 +48,7 @@ app.add_middleware(
         "http://localhost:5502",
         "http://127.0.0.1:5503",
         "http://localhost:5503",
-        "https://krishicircle-frontend.onrender.com",
+        FRONTEND_URL,
     ],
     allow_credentials=False,
     allow_methods=["*"],
@@ -46,139 +57,107 @@ app.add_middleware(
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
-
-# --------------------------------------------------
-# DATABASE
-# --------------------------------------------------
-
-def db():
-    conn = sqlite3.connect(DB, timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA journal_mode=WAL")
-    return conn
+_firestore = None
+_firebase_error = None
 
 
-def init_db():
-    with db() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS users(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            mobile TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'farmer',
-            village TEXT DEFAULT '',
-            district TEXT DEFAULT '',
-            state TEXT DEFAULT '',
-            bio TEXT DEFAULT '',
-            verified INTEGER DEFAULT 0,
-            created_at TEXT NOT NULL
-        );
+def init_firebase():
+    """Initialize Firebase Admin using a Render env var or local key file."""
+    global _firestore, _firebase_error
+    if _firestore is not None:
+        return _firestore
 
-        CREATE TABLE IF NOT EXISTS sessions(
-            token TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
+    if firebase_admin is None or credentials is None or firestore is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Firebase Admin SDK is missing. Install the firebase-admin package.",
+        )
 
-        CREATE TABLE IF NOT EXISTS posts(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            body TEXT DEFAULT '',
-            media_url TEXT DEFAULT '',
-            media_type TEXT DEFAULT 'text',
-            created_at TEXT NOT NULL,
-            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
+    try:
+        if firebase_admin._apps:
+            _firestore = firestore.client()
+            return _firestore
 
-        CREATE TABLE IF NOT EXISTS likes(
-            user_id INTEGER NOT NULL,
-            post_id INTEGER NOT NULL,
-            created_at TEXT NOT NULL,
-            PRIMARY KEY(user_id, post_id),
-            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-            FOREIGN KEY(post_id) REFERENCES posts(id) ON DELETE CASCADE
-        );
+        b64_key = os.getenv("FIREBASE_SERVICE_ACCOUNT_BASE64", "").strip()
+        json_key = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        key_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
 
-        CREATE TABLE IF NOT EXISTS comments(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            post_id INTEGER NOT NULL,
-            body TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-            FOREIGN KEY(post_id) REFERENCES posts(id) ON DELETE CASCADE
-        );
+        if b64_key:
+            info = json.loads(base64.b64decode(b64_key).decode("utf-8"))
+            cred = credentials.Certificate(info)
+        elif json_key:
+            cred = credentials.Certificate(json.loads(json_key))
+        elif key_path and Path(key_path).is_file():
+            cred = credentials.Certificate(key_path)
+        else:
+            raise RuntimeError(
+                "Firebase credentials missing. Add FIREBASE_SERVICE_ACCOUNT_BASE64 "
+                "to Render Environment Variables."
+            )
 
-        CREATE TABLE IF NOT EXISTS follows(
-            follower_id INTEGER NOT NULL,
-            following_id INTEGER NOT NULL,
-            created_at TEXT NOT NULL,
-            PRIMARY KEY(follower_id, following_id),
-            FOREIGN KEY(follower_id) REFERENCES users(id) ON DELETE CASCADE,
-            FOREIGN KEY(following_id) REFERENCES users(id) ON DELETE CASCADE
-        );
-
-        CREATE TABLE IF NOT EXISTS groups_table(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            description TEXT DEFAULT '',
-            creator_id INTEGER NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY(creator_id) REFERENCES users(id) ON DELETE CASCADE
-        );
-
-        CREATE TABLE IF NOT EXISTS group_members(
-            group_id INTEGER NOT NULL,
-            user_id INTEGER NOT NULL,
-            created_at TEXT NOT NULL,
-            PRIMARY KEY(group_id,user_id),
-            FOREIGN KEY(group_id) REFERENCES groups_table(id) ON DELETE CASCADE,
-            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
-
-        CREATE TABLE IF NOT EXISTS messages(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sender_id INTEGER NOT NULL,
-            receiver_id INTEGER NOT NULL,
-            body TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY(sender_id) REFERENCES users(id) ON DELETE CASCADE,
-            FOREIGN KEY(receiver_id) REFERENCES users(id) ON DELETE CASCADE
-        );
-        """)
+        firebase_admin.initialize_app(cred)
+        _firestore = firestore.client()
+        _firebase_error = None
+        return _firestore
+    except Exception as exc:
+        _firebase_error = str(exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Firebase connection is not ready. Check Render environment variable FIREBASE_SERVICE_ACCOUNT_BASE64."
+        )
 
 
-init_db()
+def fs():
+    return init_firebase()
 
-
-# --------------------------------------------------
-# COMMON HELPERS
-# --------------------------------------------------
 
 def now():
     return datetime.utcnow().isoformat(timespec="seconds") + "Z"
 
 
-def normalize_mobile(value: str) -> str:
-    digits = "".join(ch for ch in value if ch.isdigit())
+def as_dict(doc):
+    data = doc.to_dict() or {}
+    data["id"] = int(doc.id) if doc.id.isdigit() else doc.id
+    return data
 
-    # Accept Indian +91 prefix.
+
+def collection_docs(name):
+    return [as_dict(d) for d in fs().collection(name).stream()]
+
+
+def get_doc(name, doc_id):
+    snap = fs().collection(name).document(str(doc_id)).get()
+    return as_dict(snap) if snap.exists else None
+
+
+def new_id(counter_name):
+    """Generate a monotonically increasing integer ID safely across instances."""
+    db = fs()
+    ref = db.collection("_counters").document(counter_name)
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def increment(txn):
+        snap = ref.get(transaction=txn)
+        current = int((snap.to_dict() or {}).get("value", 0)) if snap.exists else 0
+        value = current + 1
+        txn.set(ref, {"value": value})
+        return value
+
+    return increment(transaction)
+
+
+def normalize_mobile(value: str) -> str:
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
-
     return digits
 
 
 def hash_password(password: str):
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac(
-        "sha256",
-        password.encode(),
-        salt,
-        180000
+        "sha256", password.encode("utf-8"), salt, 180000
     )
     return salt.hex() + "$" + digest.hex()
 
@@ -187,44 +166,41 @@ def verify_password(password, stored):
     try:
         salt_hex, digest_hex = stored.split("$", 1)
         test = hashlib.pbkdf2_hmac(
-            "sha256",
-            password.encode(),
-            bytes.fromhex(salt_hex),
-            180000
+            "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 180000
         )
         return hmac.compare_digest(test.hex(), digest_hex)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, AttributeError):
         return False
 
 
-def public_user(u):
+def public_user(user):
+    if not user:
+        return None
     return {
-        k: u.get(k)
-        for k in (
-            "id", "name", "role", "village", "district",
-            "state", "bio", "verified", "created_at"
-        )
+        "id": user.get("id"),
+        "name": user.get("name", ""),
+        "role": user.get("role", "farmer"),
+        "village": user.get("village", ""),
+        "district": user.get("district", ""),
+        "state": user.get("state", ""),
+        "bio": user.get("bio", ""),
+        "verified": bool(user.get("verified", False)),
+        "created_at": user.get("created_at", ""),
     }
 
 
 def current_user(authorization: Optional[str]):
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Please login")
-
     token = authorization.split(" ", 1)[1].strip()
-
-    with db() as c:
-        row = c.execute("""
-            SELECT u.*
-            FROM users u
-            JOIN sessions s ON s.user_id = u.id
-            WHERE s.token = ?
-        """, (token,)).fetchone()
-
-    if not row:
+    session = get_doc("sessions", token)
+    if not session:
         raise HTTPException(401, "Session expired. Please login again.")
-
-    return dict(row)
+    user = get_doc("users", session.get("user_id"))
+    if not user:
+        fs().collection("sessions").document(token).delete()
+        raise HTTPException(401, "Session expired. Please login again.")
+    return user
 
 
 def user_from_header(authorization):
@@ -233,11 +209,39 @@ def user_from_header(authorization):
 
 def require_admin(authorization):
     user = user_from_header(authorization)
-
-    if user["role"] != "admin":
+    if user.get("role") != "admin":
         raise HTTPException(403, "Admin access only")
-
     return user
+
+
+def find_user_by_mobile(mobile):
+    docs = fs().collection("users").where("mobile", "==", mobile).limit(1).stream()
+    for doc in docs:
+        return as_dict(doc)
+    return None
+
+
+def post_dict(post, viewer_id=None):
+    author = get_doc("users", post.get("user_id"))
+    if not author:
+        author = {"id": post.get("user_id"), "name": "Former member", "role": "farmer"}
+    db = fs()
+    likes = list(db.collection("likes").where("post_id", "==", int(post["id"])).stream())
+    comments = list(db.collection("comments").where("post_id", "==", int(post["id"])).stream())
+    liked = False
+    if viewer_id is not None:
+        liked = db.collection("likes").document(f"{viewer_id}_{post['id']}").get().exists
+    return {
+        "id": int(post["id"]),
+        "body": post.get("body", ""),
+        "media_url": post.get("media_url", ""),
+        "media_type": post.get("media_type", "text"),
+        "created_at": post.get("created_at", ""),
+        "author": public_user(author),
+        "likes": len(likes),
+        "comments": len(comments),
+        "liked": liked,
+    }
 
 
 # --------------------------------------------------
@@ -320,28 +324,29 @@ class AdminSetupIn(BaseModel):
 
 @app.get("/")
 def home():
-    # Backend root is an API status page, not the user-facing frontend.
     return {
         "status": "ok",
         "service": "KrishiCircle Backend API",
         "message": "Backend is running. Open the frontend to use KrishiCircle.",
-        "frontend": "https://krishicircle-frontend.onrender.com",
+        "frontend": FRONTEND_URL,
         "health": "/api/health",
-        "api_docs": "/docs"
+        "api_docs": "/docs",
     }
-
-
-@app.get("/admin.html")
-def admin_page():
-    return FileResponse(BASE / "admin.html")
 
 
 @app.get("/api/health")
 def health():
-    return {
-        "status": "ok",
-        "service": "KrishiCircle"
-    }
+    try:
+        db = fs()
+        # A lightweight read confirms the Firestore connection and credentials.
+        db.collection("_system").document("health").set(
+            {"service": "KrishiCircle", "checked_at": now()}, merge=True
+        )
+        return {"status": "ok", "service": "KrishiCircle", "firestore": "connected"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, f"Firestore health check failed: {str(exc)[:180]}")
 
 
 # --------------------------------------------------
@@ -350,160 +355,85 @@ def health():
 
 @app.post("/api/register")
 def register(data: RegisterIn):
-    with db() as c:
+    db = fs()
+    if find_user_by_mobile(data.mobile):
+        raise HTTPException(409, "This mobile number is already registered. Please login.")
 
-        existing = c.execute(
-            "SELECT id FROM users WHERE mobile=?",
-            (data.mobile,)
-        ).fetchone()
-
-        if existing:
-            raise HTTPException(
-                409,
-                "This mobile number is already registered. Please login."
-            )
-
-        try:
-            cur = c.execute("""
-                INSERT INTO users(
-                    name,mobile,password_hash,role,
-                    village,district,state,created_at
-                )
-                VALUES(?,?,?,?,?,?,?,?)
-            """, (
-                data.name,
-                data.mobile,
-                hash_password(data.password),
-                data.role,
-                data.village.strip(),
-                data.district.strip(),
-                data.state.strip(),
-                now()
-            ))
-
-        except sqlite3.IntegrityError:
-            raise HTTPException(
-                409,
-                "This mobile number is already registered. Please login."
-            )
-
-        uid = cur.lastrowid
-        token = secrets.token_urlsafe(32)
-
-        c.execute("""
-            INSERT INTO sessions(token,user_id,created_at)
-            VALUES(?,?,?)
-        """, (token, uid, now()))
-
-        row = c.execute(
-            "SELECT * FROM users WHERE id=?",
-            (uid,)
-        ).fetchone()
-
-    return {
-        "token": token,
-        "user": public_user(dict(row))
+    uid = new_id("users")
+    user = {
+        "id": uid,
+        "name": data.name,
+        "mobile": data.mobile,
+        "password_hash": hash_password(data.password),
+        "role": data.role,
+        "village": data.village.strip(),
+        "district": data.district.strip(),
+        "state": data.state.strip(),
+        "bio": "",
+        "verified": False,
+        "created_at": now(),
     }
+    db.collection("users").document(str(uid)).set(user)
+
+    token = secrets.token_urlsafe(32)
+    db.collection("sessions").document(token).set({
+        "user_id": uid,
+        "created_at": now(),
+    })
+    return {"token": token, "user": public_user(user)}
 
 
 @app.post("/api/login")
 def login(data: LoginIn):
     mobile = normalize_mobile(data.mobile)
-
     if len(mobile) != 10:
         raise HTTPException(400, "Enter a valid 10-digit mobile number")
-
-    with db() as c:
-        row = c.execute(
-            "SELECT * FROM users WHERE mobile=?",
-            (mobile,)
-        ).fetchone()
-
-        if not row or not verify_password(data.password, row["password_hash"]):
-            raise HTTPException(
-                401,
-                "Mobile number or password is incorrect"
-            )
-
-        token = secrets.token_urlsafe(32)
-
-        c.execute("""
-            INSERT INTO sessions(token,user_id,created_at)
-            VALUES(?,?,?)
-        """, (token, row["id"], now()))
-
-    return {
-        "token": token,
-        "user": public_user(dict(row))
-    }
+    user = find_user_by_mobile(mobile)
+    if not user or not verify_password(data.password, user.get("password_hash")):
+        raise HTTPException(401, "Mobile number or password is incorrect")
+    token = secrets.token_urlsafe(32)
+    fs().collection("sessions").document(token).set({
+        "user_id": user["id"],
+        "created_at": now(),
+    })
+    return {"token": token, "user": public_user(user)}
 
 
 @app.get("/api/me")
 def me(authorization: Optional[str] = Header(None)):
-    return {
-        "user": public_user(user_from_header(authorization))
-    }
+    return {"user": public_user(user_from_header(authorization))}
 
 
 @app.post("/api/logout")
 def logout(authorization: Optional[str] = Header(None)):
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization.split(" ", 1)[1].strip()
-
-        with db() as c:
-            c.execute(
-                "DELETE FROM sessions WHERE token=?",
-                (token,)
-            )
-
+        fs().collection("sessions").document(token).delete()
     return {"ok": True}
 
 
 # --------------------------------------------------
 # PHOTO AND VIDEO UPLOAD
+# Note: uploads are currently stored on the Render filesystem.
+# Use Cloudinary or Firebase Storage before production for durable media.
 # --------------------------------------------------
 
 @app.post("/api/upload")
-async def upload(
-    file: UploadFile = File(...),
-    authorization: Optional[str] = Header(None)
-):
+async def upload(file: UploadFile = File(...), authorization: Optional[str] = Header(None)):
     user_from_header(authorization)
-
     ext = Path(file.filename or "").suffix.lower()
-
-    allowed = {
-        ".jpg", ".jpeg", ".png", ".webp", ".gif",
-        ".mp4", ".webm", ".mov"
-    }
-
+    allowed = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".webm", ".mov"}
     if ext not in allowed:
-        raise HTTPException(
-            400,
-            "Only JPG, PNG, WEBP, GIF, MP4, WEBM and MOV files are allowed"
-        )
-
+        raise HTTPException(400, "Only JPG, PNG, WEBP, GIF, MP4, WEBM and MOV files are allowed")
     content = await file.read(50 * 1024 * 1024 + 1)
-
     if len(content) > 50 * 1024 * 1024:
         raise HTTPException(413, "File must be 50 MB or smaller")
-
     if not content:
         raise HTTPException(400, "The selected file is empty")
-
     filename = secrets.token_hex(16) + ext
     (UPLOAD_DIR / filename).write_bytes(content)
-
-    media_type = (
-        "video"
-        if ext in {".mp4", ".webm", ".mov"}
-        else "image"
-    )
-
-    return {
-        "url": f"/uploads/{filename}",
-        "media_type": media_type
-    }
+    media_type = "video" if ext in {".mp4", ".webm", ".mov"} else "image"
+    return {"url": f"/uploads/{filename}", "media_type": media_type}
 
 
 # --------------------------------------------------
@@ -511,196 +441,76 @@ async def upload(
 # --------------------------------------------------
 
 @app.post("/api/posts")
-def create_post(
-    data: PostIn,
-    authorization: Optional[str] = Header(None)
-):
+def create_post(data: PostIn, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
-
     if not data.body.strip() and not data.media_url.strip():
-        raise HTTPException(
-            400,
-            "Write something or add a photo/video"
-        )
-
-    media_type = (
-        data.media_type
-        if data.media_type in ("text", "image", "video")
-        else "text"
-    )
-
-    with db() as c:
-        cur = c.execute("""
-            INSERT INTO posts(
-                user_id,body,media_url,media_type,created_at
-            )
-            VALUES(?,?,?,?,?)
-        """, (
-            user["id"],
-            data.body.strip(),
-            data.media_url.strip(),
-            media_type,
-            now()
-        ))
-
-    return {
-        "id": cur.lastrowid,
-        "ok": True
+        raise HTTPException(400, "Write something or add a photo/video")
+    media_type = data.media_type if data.media_type in ("text", "image", "video") else "text"
+    pid = new_id("posts")
+    post = {
+        "id": pid,
+        "user_id": user["id"],
+        "body": data.body.strip(),
+        "media_url": data.media_url.strip(),
+        "media_type": media_type,
+        "created_at": now(),
     }
-
-
-def post_dict(c, post, viewer_id=None):
-    author = c.execute(
-        "SELECT * FROM users WHERE id=?",
-        (post["user_id"],)
-    ).fetchone()
-
-    likes = c.execute(
-        "SELECT COUNT(*) n FROM likes WHERE post_id=?",
-        (post["id"],)
-    ).fetchone()["n"]
-
-    comments = c.execute(
-        "SELECT COUNT(*) n FROM comments WHERE post_id=?",
-        (post["id"],)
-    ).fetchone()["n"]
-
-    liked = bool(
-        viewer_id and c.execute(
-            "SELECT 1 FROM likes WHERE post_id=? AND user_id=?",
-            (post["id"], viewer_id)
-        ).fetchone()
-    )
-
-    return {
-        "id": post["id"],
-        "body": post["body"],
-        "media_url": post["media_url"],
-        "media_type": post["media_type"],
-        "created_at": post["created_at"],
-        "author": public_user(dict(author)),
-        "likes": likes,
-        "comments": comments,
-        "liked": liked
-    }
+    fs().collection("posts").document(str(pid)).set(post)
+    return {"id": pid, "ok": True}
 
 
 @app.get("/api/feed")
-def feed(
-    kind: str = "all",
-    authorization: Optional[str] = Header(None)
-):
-    viewer = None
-
-    try:
-        viewer = user_from_header(authorization)["id"] if authorization else None
-    except HTTPException:
-        viewer = None
-
-    with db() as c:
-        if kind == "following" and viewer:
-            rows = c.execute("""
-                SELECT p.*
-                FROM posts p
-                JOIN follows f ON f.following_id=p.user_id
-                WHERE f.follower_id=?
-                ORDER BY p.id DESC
-                LIMIT 100
-            """, (viewer,)).fetchall()
-
-        elif kind == "reels":
-            rows = c.execute("""
-                SELECT * FROM posts
-                WHERE media_type='video'
-                ORDER BY id DESC
-                LIMIT 100
-            """).fetchall()
-
-        else:
-            rows = c.execute("""
-                SELECT * FROM posts
-                ORDER BY id DESC
-                LIMIT 100
-            """).fetchall()
-
-        return {
-            "posts": [
-                post_dict(c, dict(p), viewer)
-                for p in rows
-            ]
+def feed(kind: str = "all", authorization: Optional[str] = Header(None)):
+    viewer_id = None
+    if authorization:
+        try:
+            viewer_id = user_from_header(authorization)["id"]
+        except HTTPException:
+            viewer_id = None
+    posts = collection_docs("posts")
+    if kind == "following" and viewer_id is not None:
+        following = {
+            int(d.get("following_id"))
+            for d in collection_docs("follows")
+            if int(d.get("follower_id", -1)) == int(viewer_id)
         }
+        posts = [p for p in posts if int(p.get("user_id", -1)) in following]
+    elif kind == "reels":
+        posts = [p for p in posts if p.get("media_type") == "video"]
+    posts.sort(key=lambda p: p.get("created_at", ""), reverse=True)
+    return {"posts": [post_dict(p, viewer_id) for p in posts[:100]]}
 
 
 @app.post("/api/posts/{post_id}/like")
-def like(
-    post_id: int,
-    authorization: Optional[str] = Header(None)
-):
+def like(post_id: int, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
-
-    with db() as c:
-        exists_post = c.execute(
-            "SELECT id FROM posts WHERE id=?",
-            (post_id,)
-        ).fetchone()
-
-        if not exists_post:
-            raise HTTPException(404, "Post not found")
-
-        exists = c.execute("""
-            SELECT 1 FROM likes
-            WHERE user_id=? AND post_id=?
-        """, (user["id"], post_id)).fetchone()
-
-        if exists:
-            c.execute("""
-                DELETE FROM likes
-                WHERE user_id=? AND post_id=?
-            """, (user["id"], post_id))
-        else:
-            c.execute("""
-                INSERT INTO likes(user_id,post_id,created_at)
-                VALUES(?,?,?)
-            """, (user["id"], post_id, now()))
-
-        count = c.execute(
-            "SELECT COUNT(*) n FROM likes WHERE post_id=?",
-            (post_id,)
-        ).fetchone()["n"]
-
-    return {
-        "liked": not bool(exists),
-        "likes": count
-    }
+    if not get_doc("posts", post_id):
+        raise HTTPException(404, "Post not found")
+    ref = fs().collection("likes").document(f"{user['id']}_{post_id}")
+    snap = ref.get()
+    if snap.exists:
+        ref.delete()
+        liked = False
+    else:
+        ref.set({"user_id": user["id"], "post_id": post_id, "created_at": now()})
+        liked = True
+    count = len(list(fs().collection("likes").where("post_id", "==", post_id).stream()))
+    return {"liked": liked, "likes": count}
 
 
 @app.delete("/api/posts/{post_id}")
-def delete_post(
-    post_id: int,
-    authorization: Optional[str] = Header(None)
-):
+def delete_post(post_id: int, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
-
-    with db() as c:
-        row = c.execute(
-            "SELECT user_id FROM posts WHERE id=?",
-            (post_id,)
-        ).fetchone()
-
-        if not row:
-            raise HTTPException(404, "Post not found")
-
-        if row["user_id"] != user["id"] and user["role"] != "admin":
-            raise HTTPException(
-                403,
-                "You can delete only your own posts"
-            )
-
-        c.execute(
-            "DELETE FROM posts WHERE id=?",
-            (post_id,)
-        )
-
+    post = get_doc("posts", post_id)
+    if not post:
+        raise HTTPException(404, "Post not found")
+    if int(post["user_id"]) != int(user["id"]) and user.get("role") != "admin":
+        raise HTTPException(403, "You can delete only your own posts")
+    db = fs()
+    db.collection("posts").document(str(post_id)).delete()
+    for name in ("likes", "comments"):
+        for doc in db.collection(name).where("post_id", "==", post_id).stream():
+            doc.reference.delete()
     return {"ok": True}
 
 
@@ -710,58 +520,43 @@ def delete_post(
 
 @app.get("/api/posts/{post_id}/comments")
 def get_comments(post_id: int):
-    with db() as c:
-        exists = c.execute(
-            "SELECT id FROM posts WHERE id=?",
-            (post_id,)
-        ).fetchone()
-
-        if not exists:
-            raise HTTPException(404, "Post not found")
-
-        rows = c.execute("""
-            SELECT cm.*,u.name,u.role
-            FROM comments cm
-            JOIN users u ON u.id=cm.user_id
-            WHERE cm.post_id=?
-            ORDER BY cm.id ASC
-        """, (post_id,)).fetchall()
-
-    return {
-        "comments": [dict(r) for r in rows]
-    }
+    if not get_doc("posts", post_id):
+        raise HTTPException(404, "Post not found")
+    rows = collection_docs("comments")
+    rows = [r for r in rows if int(r.get("post_id", -1)) == post_id]
+    rows.sort(key=lambda r: r.get("created_at", ""))
+    result = []
+    for row in rows:
+        author = get_doc("users", row.get("user_id")) or {}
+        result.append({
+            "id": row["id"],
+            "user_id": row.get("user_id"),
+            "post_id": row.get("post_id"),
+            "body": row.get("body", ""),
+            "created_at": row.get("created_at", ""),
+            "name": author.get("name", "Member"),
+            "role": author.get("role", "farmer"),
+        })
+    return {"comments": result}
 
 
 @app.post("/api/posts/{post_id}/comments")
-def add_comment(
-    post_id: int,
-    data: CommentIn,
-    authorization: Optional[str] = Header(None)
-):
+def add_comment(post_id: int, data: CommentIn, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
     body = data.body.strip()
-
     if not body:
         raise HTTPException(400, "Comment cannot be empty")
-
-    with db() as c:
-        exists = c.execute(
-            "SELECT id FROM posts WHERE id=?",
-            (post_id,)
-        ).fetchone()
-
-        if not exists:
-            raise HTTPException(404, "Post not found")
-
-        cur = c.execute("""
-            INSERT INTO comments(user_id,post_id,body,created_at)
-            VALUES(?,?,?,?)
-        """, (user["id"], post_id, body, now()))
-
-    return {
-        "id": cur.lastrowid,
-        "ok": True
-    }
+    if not get_doc("posts", post_id):
+        raise HTTPException(404, "Post not found")
+    cid = new_id("comments")
+    fs().collection("comments").document(str(cid)).set({
+        "id": cid,
+        "user_id": user["id"],
+        "post_id": post_id,
+        "body": body,
+        "created_at": now(),
+    })
+    return {"id": cid, "ok": True}
 
 
 # --------------------------------------------------
@@ -769,76 +564,38 @@ def add_comment(
 # --------------------------------------------------
 
 @app.get("/api/users")
-def users(
-    q: str = "",
-    authorization: Optional[str] = Header(None)
-):
+def users(q: str = "", authorization: Optional[str] = Header(None)):
     user_from_header(authorization)
-    q = q.strip()[:100]
-
-    with db() as c:
-        rows = c.execute("""
-            SELECT *
-            FROM users
-            WHERE name LIKE ?
-               OR village LIKE ?
-               OR district LIKE ?
-            ORDER BY id DESC
-            LIMIT 50
-        """, (
-            f"%{q}%",
-            f"%{q}%",
-            f"%{q}%"
-        )).fetchall()
-
-    return {
-        "users": [
-            public_user(dict(r))
-            for r in rows
-        ]
-    }
+    query = q.strip().lower()[:100]
+    rows = collection_docs("users")
+    rows = [
+        u for u in rows
+        if not query or query in str(u.get("name", "")).lower()
+        or query in str(u.get("village", "")).lower()
+        or query in str(u.get("district", "")).lower()
+    ]
+    rows.sort(key=lambda u: int(u.get("id", 0)), reverse=True)
+    return {"users": [public_user(u) for u in rows[:50]]}
 
 
 @app.post("/api/users/{user_id}/follow")
-def follow(
-    user_id: int,
-    authorization: Optional[str] = Header(None)
-):
+def follow(user_id: int, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
-
-    if user["id"] == user_id:
+    if int(user["id"]) == user_id:
         raise HTTPException(400, "You cannot follow yourself")
-
-    with db() as c:
-        exists_user = c.execute(
-            "SELECT id FROM users WHERE id=?",
-            (user_id,)
-        ).fetchone()
-
-        if not exists_user:
-            raise HTTPException(404, "User not found")
-
-        exists = c.execute("""
-            SELECT 1 FROM follows
-            WHERE follower_id=? AND following_id=?
-        """, (user["id"], user_id)).fetchone()
-
-        if exists:
-            c.execute("""
-                DELETE FROM follows
-                WHERE follower_id=? AND following_id=?
-            """, (user["id"], user_id))
-        else:
-            c.execute("""
-                INSERT INTO follows(
-                    follower_id,following_id,created_at
-                )
-                VALUES(?,?,?)
-            """, (user["id"], user_id, now()))
-
-    return {
-        "following": not bool(exists)
-    }
+    if not get_doc("users", user_id):
+        raise HTTPException(404, "User not found")
+    ref = fs().collection("follows").document(f"{user['id']}_{user_id}")
+    exists = ref.get().exists
+    if exists:
+        ref.delete()
+    else:
+        ref.set({
+            "follower_id": user["id"],
+            "following_id": user_id,
+            "created_at": now(),
+        })
+    return {"following": not exists}
 
 
 # --------------------------------------------------
@@ -846,83 +603,40 @@ def follow(
 # --------------------------------------------------
 
 @app.get("/api/profile/{user_id}")
-def profile(
-    user_id: int,
-    authorization: Optional[str] = Header(None)
-):
+def profile(user_id: int, authorization: Optional[str] = Header(None)):
     viewer = user_from_header(authorization)
-
-    with db() as c:
-        user = c.execute(
-            "SELECT * FROM users WHERE id=?",
-            (user_id,)
-        ).fetchone()
-
-        if not user:
-            raise HTTPException(404, "Profile not found")
-
-        posts = c.execute("""
-            SELECT * FROM posts
-            WHERE user_id=?
-            ORDER BY id DESC
-            LIMIT 50
-        """, (user_id,)).fetchall()
-
-        followers = c.execute(
-            "SELECT COUNT(*) n FROM follows WHERE following_id=?",
-            (user_id,)
-        ).fetchone()["n"]
-
-        following = c.execute(
-            "SELECT COUNT(*) n FROM follows WHERE follower_id=?",
-            (user_id,)
-        ).fetchone()["n"]
-
-        return {
-            "user": public_user(dict(user)),
-            "posts": [
-                post_dict(c, dict(p), viewer["id"])
-                for p in posts
-            ],
-            "followers": followers,
-            "following": following
-        }
+    user = get_doc("users", user_id)
+    if not user:
+        raise HTTPException(404, "Profile not found")
+    posts = [p for p in collection_docs("posts") if int(p.get("user_id", -1)) == user_id]
+    posts.sort(key=lambda p: p.get("created_at", ""), reverse=True)
+    follows = collection_docs("follows")
+    followers = sum(1 for f in follows if int(f.get("following_id", -1)) == user_id)
+    following = sum(1 for f in follows if int(f.get("follower_id", -1)) == user_id)
+    return {
+        "user": public_user(user),
+        "posts": [post_dict(p, viewer["id"]) for p in posts[:50]],
+        "followers": followers,
+        "following": following,
+    }
 
 
 @app.put("/api/profile")
-def update_profile(
-    data: ProfileUpdateIn,
-    authorization: Optional[str] = Header(None)
-):
+def update_profile(data: ProfileUpdateIn, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
     name = data.name.strip()
-
     if len(name) < 2:
         raise HTTPException(400, "Name must contain at least 2 characters")
-
-    with db() as c:
-        c.execute("""
-            UPDATE users
-            SET name=?, village=?, district=?, state=?, bio=?
-            WHERE id=?
-        """, (
-            name,
-            data.village.strip(),
-            data.district.strip(),
-            data.state.strip(),
-            data.bio.strip(),
-            user["id"]
-        ))
-
-        row = c.execute(
-            "SELECT * FROM users WHERE id=?",
-            (user["id"],)
-        ).fetchone()
-
-    return {
-        "user": public_user(dict(row)),
-        "ok": True
+    updates = {
+        "name": name,
+        "village": data.village.strip(),
+        "district": data.district.strip(),
+        "state": data.state.strip(),
+        "bio": data.bio.strip(),
     }
+    fs().collection("users").document(str(user["id"])).update(updates)
+    updated = get_doc("users", user["id"])
+    return {"user": public_user(updated), "ok": True}
 
 
 # --------------------------------------------------
@@ -932,90 +646,59 @@ def update_profile(
 @app.get("/api/groups")
 def groups(authorization: Optional[str] = Header(None)):
     user_from_header(authorization)
-
-    with db() as c:
-        rows = c.execute("""
-            SELECT
-                g.*,
-                u.name creator,
-                (
-                    SELECT COUNT(*)
-                    FROM group_members gm
-                    WHERE gm.group_id=g.id
-                ) members
-            FROM groups_table g
-            JOIN users u ON u.id=g.creator_id
-            ORDER BY g.id DESC
-        """).fetchall()
-
-    return {
-        "groups": [dict(r) for r in rows]
-    }
+    db = fs()
+    rows = collection_docs("groups")
+    rows.sort(key=lambda g: int(g.get("id", 0)), reverse=True)
+    result = []
+    members = collection_docs("group_members")
+    for group in rows:
+        creator = get_doc("users", group.get("creator_id")) or {}
+        count = sum(1 for m in members if int(m.get("group_id", -1)) == int(group["id"]))
+        result.append({
+            "id": group["id"],
+            "name": group.get("name", ""),
+            "description": group.get("description", ""),
+            "creator_id": group.get("creator_id"),
+            "created_at": group.get("created_at", ""),
+            "creator": creator.get("name", "Member"),
+            "members": count,
+        })
+    return {"groups": result}
 
 
 @app.post("/api/groups")
-def create_group(
-    data: GroupIn,
-    authorization: Optional[str] = Header(None)
-):
+def create_group(data: GroupIn, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
     name = data.name.strip()
-
     if len(name) < 2:
-        raise HTTPException(
-            400,
-            "Community name must contain at least 2 characters"
-        )
-
-    with db() as c:
-        cur = c.execute("""
-            INSERT INTO groups_table(
-                name,description,creator_id,created_at
-            )
-            VALUES(?,?,?,?)
-        """, (
-            name,
-            data.description.strip(),
-            user["id"],
-            now()
-        ))
-
-        group_id = cur.lastrowid
-
-        c.execute("""
-            INSERT INTO group_members(group_id,user_id,created_at)
-            VALUES(?,?,?)
-        """, (group_id, user["id"], now()))
-
-    return {
-        "id": group_id,
-        "ok": True
-    }
+        raise HTTPException(400, "Community name must contain at least 2 characters")
+    gid = new_id("groups")
+    db = fs()
+    db.collection("groups").document(str(gid)).set({
+        "id": gid,
+        "name": name,
+        "description": data.description.strip(),
+        "creator_id": user["id"],
+        "created_at": now(),
+    })
+    db.collection("group_members").document(f"{gid}_{user['id']}").set({
+        "group_id": gid,
+        "user_id": user["id"],
+        "created_at": now(),
+    })
+    return {"id": gid, "ok": True}
 
 
 @app.post("/api/groups/{group_id}/join")
-def join_group(
-    group_id: int,
-    authorization: Optional[str] = Header(None)
-):
+def join_group(group_id: int, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
-
-    with db() as c:
-        exists = c.execute(
-            "SELECT id FROM groups_table WHERE id=?",
-            (group_id,)
-        ).fetchone()
-
-        if not exists:
-            raise HTTPException(404, "Group not found")
-
-        c.execute("""
-            INSERT OR IGNORE INTO group_members(
-                group_id,user_id,created_at
-            )
-            VALUES(?,?,?)
-        """, (group_id, user["id"], now()))
-
+    if not get_doc("groups", group_id):
+        raise HTTPException(404, "Group not found")
+    fs().collection("group_members").document(f"{group_id}_{user['id']}").set({
+        "group_id": group_id,
+        "user_id": user["id"],
+        "created_at": now(),
+    }, merge=True)
     return {"joined": True}
 
 
@@ -1024,87 +707,51 @@ def join_group(
 # --------------------------------------------------
 
 @app.get("/api/messages/{other_id}")
-def get_messages(
-    other_id: int,
-    authorization: Optional[str] = Header(None)
-):
+def get_messages(other_id: int, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
-
-    if other_id == user["id"]:
+    if other_id == int(user["id"]):
         raise HTTPException(400, "You cannot open a chat with yourself")
-
-    with db() as c:
-        exists = c.execute(
-            "SELECT id FROM users WHERE id=?",
-            (other_id,)
-        ).fetchone()
-
-        if not exists:
-            raise HTTPException(404, "User not found")
-
-        rows = c.execute("""
-            SELECT
-                m.*,
-                s.name sender_name,
-                r.name receiver_name
-            FROM messages m
-            JOIN users s ON s.id=m.sender_id
-            JOIN users r ON r.id=m.receiver_id
-            WHERE
-                (sender_id=? AND receiver_id=?)
-                OR
-                (sender_id=? AND receiver_id=?)
-            ORDER BY id ASC
-            LIMIT 200
-        """, (
-            user["id"], other_id,
-            other_id, user["id"]
-        )).fetchall()
-
-    return {
-        "messages": [dict(r) for r in rows]
-    }
+    if not get_doc("users", other_id):
+        raise HTTPException(404, "User not found")
+    rows = collection_docs("messages")
+    rows = [
+        m for m in rows
+        if (int(m.get("sender_id", -1)) == int(user["id"]) and int(m.get("receiver_id", -1)) == other_id)
+        or (int(m.get("sender_id", -1)) == other_id and int(m.get("receiver_id", -1)) == int(user["id"]))
+    ]
+    rows.sort(key=lambda m: m.get("created_at", ""))
+    rows = rows[-200:]
+    result = []
+    for message in rows:
+        sender = get_doc("users", message.get("sender_id")) or {}
+        receiver = get_doc("users", message.get("receiver_id")) or {}
+        result.append({
+            **message,
+            "sender_name": sender.get("name", "Member"),
+            "receiver_name": receiver.get("name", "Member"),
+        })
+    return {"messages": result}
 
 
 @app.post("/api/messages")
-def send_message(
-    data: MessageIn,
-    authorization: Optional[str] = Header(None)
-):
+def send_message(data: MessageIn, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
     body = data.body.strip()
-
     if not body:
         raise HTTPException(400, "Message cannot be empty")
-
-    if data.receiver_id == user["id"]:
+    if data.receiver_id == int(user["id"]):
         raise HTTPException(400, "You cannot message yourself")
-
-    with db() as c:
-        exists = c.execute(
-            "SELECT id FROM users WHERE id=?",
-            (data.receiver_id,)
-        ).fetchone()
-
-        if not exists:
-            raise HTTPException(404, "User not found")
-
-        cur = c.execute("""
-            INSERT INTO messages(
-                sender_id,receiver_id,body,created_at
-            )
-            VALUES(?,?,?,?)
-        """, (
-            user["id"],
-            data.receiver_id,
-            body,
-            now()
-        ))
-
-    return {
-        "id": cur.lastrowid,
-        "ok": True
-    }
+    if not get_doc("users", data.receiver_id):
+        raise HTTPException(404, "User not found")
+    mid = new_id("messages")
+    fs().collection("messages").document(str(mid)).set({
+        "id": mid,
+        "sender_id": user["id"],
+        "receiver_id": data.receiver_id,
+        "body": body,
+        "created_at": now(),
+    })
+    return {"id": mid, "ok": True}
 
 
 # --------------------------------------------------
@@ -1114,94 +761,50 @@ def send_message(
 @app.get("/api/admin/stats")
 def admin_stats(authorization: Optional[str] = Header(None)):
     require_admin(authorization)
-
-    with db() as c:
-        return {
-            "users": c.execute(
-                "SELECT COUNT(*) n FROM users"
-            ).fetchone()["n"],
-
-            "posts": c.execute(
-                "SELECT COUNT(*) n FROM posts"
-            ).fetchone()["n"],
-
-            "groups": c.execute(
-                "SELECT COUNT(*) n FROM groups_table"
-            ).fetchone()["n"]
-        }
+    return {
+        "users": len(collection_docs("users")),
+        "posts": len(collection_docs("posts")),
+        "groups": len(collection_docs("groups")),
+    }
 
 
 @app.post("/api/admin/make-me")
-def make_me_admin(
-    data: AdminSetupIn,
-    authorization: Optional[str] = Header(None)
-):
+def make_me_admin(data: AdminSetupIn, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
     setup_key = os.getenv("ADMIN_SETUP_KEY", "")
-
     if not setup_key:
-        raise HTTPException(
-            503,
-            "Admin setup is disabled. Add ADMIN_SETUP_KEY in Render environment variables."
-        )
-
+        raise HTTPException(503, "Admin setup is disabled. Add ADMIN_SETUP_KEY in Render environment variables.")
     if not secrets.compare_digest(data.setup_key, setup_key):
         raise HTTPException(403, "Admin setup key is incorrect")
-
-    with db() as c:
-        count = c.execute("""
-            SELECT COUNT(*) n
-            FROM users
-            WHERE role='admin'
-        """).fetchone()["n"]
-
-        if count:
-            raise HTTPException(
-                403,
-                "An admin account already exists"
-            )
-
-        c.execute(
-            "UPDATE users SET role='admin' WHERE id=?",
-            (user["id"],)
-        )
-
-    return {
-        "ok": True,
-        "message": "This account is now admin. Keep your password private."
-    }
+    admins = [u for u in collection_docs("users") if u.get("role") == "admin"]
+    if admins:
+        raise HTTPException(403, "An admin account already exists")
+    fs().collection("users").document(str(user["id"])).update({"role": "admin"})
+    return {"ok": True, "message": "This account is now admin. Keep your password private."}
 
 
 @app.get("/api/admin/users")
 def admin_users(authorization: Optional[str] = Header(None)):
     require_admin(authorization)
-
-    with db() as c:
-        rows = c.execute("""
-            SELECT id,name,mobile,role,verified,created_at
-            FROM users
-            ORDER BY id DESC
-        """).fetchall()
-
+    rows = collection_docs("users")
+    rows.sort(key=lambda u: int(u.get("id", 0)), reverse=True)
     return {
-        "users": [dict(r) for r in rows]
+        "users": [{
+            "id": u["id"],
+            "name": u.get("name", ""),
+            "mobile": u.get("mobile", ""),
+            "role": u.get("role", "farmer"),
+            "verified": bool(u.get("verified", False)),
+            "created_at": u.get("created_at", ""),
+        } for u in rows]
     }
 
 
 @app.post("/api/admin/verify/{user_id}")
-def verify_user(
-    user_id: int,
-    authorization: Optional[str] = Header(None)
-):
+def verify_user(user_id: int, authorization: Optional[str] = Header(None)):
     require_admin(authorization)
-
-    with db() as c:
-        cur = c.execute(
-            "UPDATE users SET verified=1 WHERE id=?",
-            (user_id,)
-        )
-
-        if cur.rowcount == 0:
-            raise HTTPException(404, "User not found")
-
+    ref = fs().collection("users").document(str(user_id))
+    if not ref.get().exists:
+        raise HTTPException(404, "User not found")
+    ref.update({"verified": True})
     return {"ok": True}

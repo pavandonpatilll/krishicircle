@@ -686,8 +686,13 @@ async function loadAdmin(){
 }
 
 async function claimAdmin(){
+ const setup_key=prompt('Enter the private ADMIN_SETUP_KEY configured in Render:');
+ if(!setup_key)return;
  try{
-  await req('/api/admin/make-me',{method:'POST'});
+  await req('/api/admin/make-me',{
+   method:'POST',
+   body:JSON.stringify({setup_key})
+  });
   me.role='admin';
   $('sideRole').textContent='admin';
   toast('Admin access enabled');
