@@ -210,8 +210,9 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:#70a987;box-shado
 
 <script>
 /* For normal use, open the app through FastAPI at http://127.0.0.1:8000 */
-const API = (['5500','5501','5502','5503'].includes(location.port))
- ? 'http://127.0.0.1:8000' : '';
+const API = ['localhost','127.0.0.1'].includes(location.hostname)
+ ? 'http://127.0.0.1:8000'
+ : 'https://krishicircle.onrender.com';
 
 let token=localStorage.getItem('krishicircle_token')||'';
 let me=null;
@@ -235,7 +236,7 @@ async function req(path,opts={}){
  try{
   r=await fetch(API+path,{...opts,headers});
  }catch(e){
-  throw Error('Server se connection nahi ho raha. FastAPI ko http://127.0.0.1:8000 par start karo.');
+  throw Error('KrishiCircle server se connection nahi ho raha. Thodi der baad try karo.');
  }
 
  const raw=await r.text();
@@ -383,10 +384,13 @@ function esc(s=''){
 
 function postCard(p){
  const own=me&&p.author.id===me.id;
- const media=p.media_url
+ const mediaUrl=p.media_url
+  ? new URL(p.media_url, API).href
+  : '';
+ const media=mediaUrl
   ?(p.media_type==='video'
-    ?`<video class="post-media" controls playsinline src="${esc(p.media_url)}"></video>`
-    :`<img class="post-media" loading="lazy" src="${esc(p.media_url)}" alt="Post image">`)
+    ?`<video class="post-media" controls playsinline src="${esc(mediaUrl)}"></video>`
+    :`<img class="post-media" loading="lazy" src="${esc(mediaUrl)}" alt="Post image">`)
   :'';
 
  return `<article class="card">

@@ -16,10 +16,10 @@
   <div class="stats card"><div class="stat"><strong id="usersCount">—</strong><span class="muted">Members</span></div><div class="stat"><strong id="postsCount">—</strong><span class="muted">Posts</span></div><div class="stat"><strong id="groupsCount">—</strong><span class="muted">Communities</span></div></div>
   <section class="card"><div class="toolbar"><h2>Community members</h2><input id="search" placeholder="Search name, mobile or role" oninput="renderUsers()"></div><div class="table-wrap"><table><thead><tr><th>Member</th><th>Mobile</th><th>Role</th><th>Joined</th><th>Status / Action</th></tr></thead><tbody id="usersBody"><tr><td colspan="5">Loading…</td></tr></tbody></table></div><p class="muted" id="userTotal"></p></section>
  </section>
- <section id="claim" class="card hidden"><h2>Admin access setup</h2><p class="muted">No admin account exists yet. On a private local test installation, the first account can claim admin access.</p><button onclick="claimAdmin()">Make my account admin</button></section>
+ <section id="claim" class="card hidden"><h2>Admin access setup</h2><p class="muted">Enter the private setup key configured by the server administrator. Do not share this key.</p><button onclick="claimAdmin()">Set up admin access</button></section>
 </main><div id="toast" role="status"></div>
 <script>
-const API=(['5500','5501','5502','5503'].includes(location.port))?'http://127.0.0.1:8000':'';let token=localStorage.getItem('krishicircle_token')||'';let allUsers=[];
+const API=['localhost','127.0.0.1'].includes(location.hostname)?'http://127.0.0.1:8000':'https://krishicircle.onrender.com';let token=localStorage.getItem('krishicircle_token')||'';let allUsers=[];
 const $=id=>document.getElementById(id);
 function toast(s){$('toast').textContent=s;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3000)}
 async function req(path,opts={}){const headers={...(opts.headers||{}),...(token?{Authorization:'Bearer '+token}:{})};const r=await fetch(API+path,{...opts,headers});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||'Request failed ('+r.status+')');return d}
@@ -28,6 +28,6 @@ async function boot(){if(!token){$('status').textContent='Please login to Krishi
 async function refresh(){const [s,u]=await Promise.all([req('/api/admin/stats'),req('/api/admin/users')]);$('usersCount').textContent=s.users;$('postsCount').textContent=s.posts;$('groupsCount').textContent=s.groups;allUsers=u.users;renderUsers()}
 function renderUsers(){const q=$('search').value.trim().toLowerCase();const rows=allUsers.filter(u=>[u.name,u.mobile,u.role].some(v=>String(v||'').toLowerCase().includes(q)));$('usersBody').innerHTML=rows.map(u=>`<tr><td><b>${esc(u.name)}</b> <span class="muted">#${u.id}</span></td><td>${esc(u.mobile)}</td><td><span class="pill">${esc(u.role)}</span></td><td>${esc(u.created_at||'—')}</td><td>${u.verified?'<span class="pill">✓ Verified</span>':`<button onclick="verifyUser(${u.id})">Verify</button>`}</td></tr>`).join('')||'<tr><td colspan="5">No matching members.</td></tr>';$('userTotal').textContent=`Showing ${rows.length} of ${allUsers.length} members`}
 async function verifyUser(id){try{await req('/api/admin/verify/'+id,{method:'POST'});toast('Member verified');await refresh()}catch(e){toast(e.message)}}
-async function claimAdmin(){try{await req('/api/admin/make-me',{method:'POST'});toast('Admin access enabled');location.reload()}catch(e){toast(e.message)}}
+async function claimAdmin(){const setup_key=prompt('Enter the private ADMIN_SETUP_KEY configured in Render:');if(!setup_key)return;try{await req('/api/admin/make-me',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({setup_key})});toast('Admin access enabled');location.reload()}catch(e){toast(e.message)}}
 boot();
 </script></body></html>

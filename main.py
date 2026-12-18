@@ -1,6 +1,7 @@
 
 import hashlib
 import hmac
+import os
 import secrets
 import sqlite3
 from datetime import datetime
@@ -37,6 +38,7 @@ app.add_middleware(
         "http://localhost:5502",
         "http://127.0.0.1:5503",
         "http://localhost:5503",
+        "https://krishicircle-frontend.onrender.com",
     ],
     allow_credentials=False,
     allow_methods=["*"],
@@ -307,6 +309,10 @@ class GroupIn(BaseModel):
 class MessageIn(BaseModel):
     receiver_id: int
     body: str = Field(min_length=1, max_length=2000)
+
+
+class AdminSetupIn(BaseModel):
+    setup_key: str = Field(min_length=12, max_length=200)
 
 
 # --------------------------------------------------
@@ -1119,8 +1125,21 @@ def admin_stats(authorization: Optional[str] = Header(None)):
 
 
 @app.post("/api/admin/make-me")
-def make_me_admin(authorization: Optional[str] = Header(None)):
+def make_me_admin(
+    data: AdminSetupIn,
+    authorization: Optional[str] = Header(None)
+):
     user = user_from_header(authorization)
+    setup_key = os.getenv("ADMIN_SETUP_KEY", "")
+
+    if not setup_key:
+        raise HTTPException(
+            503,
+            "Admin setup is disabled. Add ADMIN_SETUP_KEY in Render environment variables."
+        )
+
+    if not secrets.compare_digest(data.setup_key, setup_key):
+        raise HTTPException(403, "Admin setup key is incorrect")
 
     with db() as c:
         count = c.execute("""
