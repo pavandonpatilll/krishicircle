@@ -77,7 +77,6 @@ input:focus,textarea:focus,select:focus{border-color:#69a985;box-shadow:0 0 0 3p
 .actions{align-items:center}
 .bottom{backdrop-filter:blur(14px);background:#ffffffed;padding:8px 4px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -5px 20px #173d240a}
 .bottom button{border-radius:12px;min-width:52px;font-weight:650}
-.admin-shortcut{font-size:12px;font-weight:700;text-decoration:none;background:#edf6ef;border:1px solid #dcebe0;border-radius:999px;padding:8px 11px;white-space:nowrap}
 @media(max-width:1050px){.wrap{grid-template-columns:minmax(0,1fr);max-width:720px}.left,.right{display:none}}
 @media(max-width:900px){header{padding:0 13px}.wrap{margin:12px auto 90px;padding:0 12px}.bottom{display:flex}.card,.panel{padding:15px;border-radius:16px}}
 @media(max-width:520px){header{height:58px}.brand{font-size:19px}#headerUser{font-size:11px;max-width:38vw}.auth{margin:16px 10px;padding:19px}.row{flex-wrap:wrap}.row>*{min-width:calc(50% - 5px)}.actions{gap:7px}.actions button{font-size:12px;padding:7px 5px}.post-media{max-height:360px}.bottom button{font-size:11px;padding:7px 3px;min-width:0;flex:1}}
@@ -110,13 +109,12 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:#70a987;box-shado
 .actions{gap:8px;margin-top:14px;padding-top:11px}
 .actions button{min-height:38px;border-radius:9px;padding:7px 11px}
 .list-item{line-height:1.5}
-.admin-shortcut{color:#176b40;display:inline-flex;align-items:center;justify-content:center;min-height:38px}
 .bottom{display:none}
 #toast{bottom:calc(18px + env(safe-area-inset-bottom));box-shadow:0 8px 28px #102d1d30}
 @media(max-width:1100px){.wrap{grid-template-columns:minmax(0,720px);justify-content:center;max-width:760px}.left,.right{display:none}}
 @media(max-width:900px){header{height:62px;padding:0 14px}.wrap{margin:14px auto calc(84px + env(safe-area-inset-bottom));padding:0 12px}.bottom{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;justify-content:space-around;gap:2px;padding:7px 4px calc(7px + env(safe-area-inset-bottom));background:#fffffff2;border-top:1px solid #e2ebe5;backdrop-filter:blur(18px);box-shadow:0 -6px 22px #173d240c}.bottom button{flex:1;min-width:0;min-height:48px;padding:5px 2px;border-radius:10px;background:transparent;color:#426050;font-size:11px;line-height:1.35}.bottom button:active{background:#eaf6ee}.panel,.card{padding:15px;border-radius:16px}}
-@media(max-width:560px){header{height:58px;gap:8px}.brand{font-size:19px}#headerUser{font-size:11px;max-width:34vw}.admin-shortcut{font-size:11px;padding:6px 8px;min-height:34px}.wrap{padding:0 9px;margin-top:10px}.auth{margin:16px auto;padding:20px}.row{gap:7px;flex-wrap:wrap}.row>*{min-width:calc(50% - 4px)}.actions{justify-content:space-between}.actions button{flex:1;font-size:12px;padding:7px 5px}.post-media{max-height:390px}.bottom button{font-size:10px}.stat,.panel{min-width:0}}
-@media(max-width:380px){.brand{font-size:17px}#headerUser{max-width:29vw}.admin-shortcut{font-size:10px;padding:5px 6px}.bottom button{font-size:9px}}
+@media(max-width:560px){header{height:58px;gap:8px}.brand{font-size:19px}#headerUser{font-size:11px;max-width:34vw}.wrap{padding:0 9px;margin-top:10px}.auth{margin:16px auto;padding:20px}.row{gap:7px;flex-wrap:wrap}.row>*{min-width:calc(50% - 4px)}.actions{justify-content:space-between}.actions button{flex:1;font-size:12px;padding:7px 5px}.post-media{max-height:390px}.bottom button{font-size:10px}.stat,.panel{min-width:0}}
+@media(max-width:380px){.brand{font-size:17px}#headerUser{max-width:29vw}.bottom button{font-size:9px}}
 
 /* Instagram-style Reels, inbox and public profiles */
 .reels-feed{height:calc(100vh - 112px);min-height:520px;overflow-y:auto;scroll-snap-type:y mandatory;border-radius:18px;background:#101812}
@@ -142,6 +140,36 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:#70a987;box-shado
 @media(max-width:900px){.reels-feed,.reel-card{height:calc(100dvh - 150px);min-height:420px}.profile-post-grid .post-media{height:115px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 
+
+/* KrishiCircle Stories + rich chat UI */
+:root{--brand-a:#16804b;--brand-b:#f0a33a;--brand-c:#7b4bd6;--brand-d:#e75b83}
+body{background:radial-gradient(ellipse at 8% 0%,#e7f7ee 0,transparent 36%),radial-gradient(ellipse at 95% 8%,#fff1df 0,transparent 30%),#f5f8f6}
+.brand{background:linear-gradient(100deg,#117344,#269d70,#d58b2d);-webkit-background-clip:text;background-clip:text;color:transparent}
+.panel,.card{box-shadow:0 8px 28px #183d2410;border-color:#e4eee7}
+button:not(.secondary){background:linear-gradient(135deg,#16804b,#21a06a)}
+.stories-panel{padding:14px 12px 12px;overflow:hidden}
+.stories-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.stories-strip{display:flex;gap:13px;overflow-x:auto;padding:3px 2px 8px;scrollbar-width:thin}
+.story-person{flex:0 0 76px;text-align:center;cursor:pointer;min-width:0}
+.story-ring{width:66px;height:66px;margin:0 auto 6px;padding:3px;border-radius:50%;background:conic-gradient(#f7b733,#e94b85,#8d55d9,#f7b733);display:grid;place-items:center}
+.story-ring.seen{background:#cbd5ce}.story-inner{width:100%;height:100%;border-radius:50%;background:white;padding:3px;display:grid;place-items:center;overflow:hidden}
+.story-avatar{width:100%;height:100%;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#e3f7e9,#fff0dc);color:#176e43;font-weight:850;font-size:20px;overflow:hidden}
+.story-avatar img{width:100%;height:100%;object-fit:cover}.story-person small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:#53665b}
+.story-add{background:linear-gradient(135deg,#16804b,#28a777);color:white;border:3px solid white;position:relative}
+.story-add:after{content:'+';position:absolute;right:-2px;bottom:-1px;width:21px;height:21px;border-radius:50%;background:#f0a33a;color:white;border:2px solid white;display:grid;place-items:center;font-size:16px}
+.story-viewer{position:fixed;inset:0;background:#101712f5;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+.story-stage{position:relative;width:min(100%,430px);height:min(88dvh,780px);border-radius:20px;overflow:hidden;background:#18221c;color:white;box-shadow:0 20px 80px #0008}
+.story-stage>img,.story-stage>video{width:100%;height:100%;object-fit:contain;background:#111}
+.story-top{position:absolute;top:12px;left:12px;right:12px;z-index:2;display:flex;align-items:center;gap:8px;text-shadow:0 1px 6px #000}
+.story-top button{margin-left:auto;background:#0007}.story-caption{position:absolute;bottom:66px;left:16px;right:16px;text-shadow:0 1px 6px #000}
+.story-like{position:absolute;right:14px;bottom:14px;z-index:3;background:#ffffff24;border:1px solid #ffffff70;border-radius:24px;padding:10px 16px;color:white}
+.chat-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.chat-tools button{font-size:13px;padding:9px 12px}
+.chat-attach{display:none}.chat-attachment{max-width:min(100%,270px);max-height:300px;border-radius:12px;display:block;margin:5px 0;object-fit:contain;background:#101812}
+.chat-location{display:inline-flex;gap:7px;align-items:center;padding:10px 12px;background:#e7f3eb;border-radius:12px;color:#145d38;text-decoration:none;font-weight:700;margin:5px 0}
+.chat-bubble{box-shadow:0 2px 8px #163d240b}.chat-bubble.mine{background:linear-gradient(135deg,#e3f7e9,#d9f0e2)}
+.chat-compose{position:sticky;bottom:0;background:#fff;padding:10px 0 2px;border-top:1px solid var(--line)}
+@media(max-width:600px){.stories-panel{padding:12px 9px}.story-person{flex-basis:68px}.story-ring{width:60px;height:60px}.story-stage{height:90dvh}.chat-compose .row{flex-wrap:nowrap}.chat-compose .row>*{min-width:0}.chat-tools button{flex:1}}
+
 </style>
 </head>
 <body>
@@ -149,7 +177,6 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:#70a987;box-shado
 <header>
  <div class="brand">🌱 Krishi<span>Circle</span></div>
  <div id="headerUser" class="muted">Farmers • Companies • Experts</div>
- <a class="admin-shortcut" href="/admin.html">Admin</a>
 </header>
 
 <section id="authView" class="auth panel">
@@ -198,7 +225,6 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:#70a987;box-shado
     <button data-page="groups" onclick="page('groups')">👥 Communities</button>
     <button data-page="messages" onclick="page('messages')">💬 Messages</button>
     <button data-page="profile" onclick="page('profile')">👤 My profile</button>
-    <button data-page="admin" onclick="page('admin')">🛡 Admin</button>
    </nav>
    <button class="secondary" style="width:100%;margin-top:12px" onclick="logout()">Logout</button>
   </div>
@@ -396,7 +422,7 @@ function page(p){
  const pages={
   feed:loadFeed,reels:loadReels,people:loadPeople,
   groups:loadGroups,messages:loadMessages,
-  profile:loadProfile,admin:loadAdmin
+  profile:loadProfile
  };
  Promise.resolve((pages[p]||loadFeed)()).catch(e=>toast(e.message));
 }
@@ -437,6 +463,10 @@ function postCard(p){
 
 async function renderFeed(kind,title){
  $('main').innerHTML=`
+ <div class="card stories-panel">
+  <div class="stories-head"><b>🌈 Farmer Stories</b><span class="muted">24 hours</span></div>
+  <div id="storiesStrip" class="stories-strip"><div class="muted">Loading stories…</div></div>
+ </div>
  <div class="card">
   <h2>${title}</h2>
   <div class="row">
@@ -453,11 +483,40 @@ async function renderFeed(kind,title){
  </div>
  <div id="feedList"><div class="card empty">Loading posts…</div></div>`;
 
+ loadStories().catch(e=>console.warn(e));
  const d=await req('/api/feed'+(kind==='all'?'':'?kind='+kind));
  $('feedList').innerHTML=d.posts.length
   ?d.posts.map(postCard).join('')
   :'<div class="card empty">No posts yet. Be the first to share something with farmers!</div>';
 }
+
+async function loadStories(){
+ const host=$('storiesStrip');if(!host)return;
+ const d=await req('/api/stories');
+ const groups=d.story_users||[];
+ const own=groups.find(g=>Number(g.user.id)===Number(me.id));
+ const others=groups.filter(g=>Number(g.user.id)!==Number(me.id));
+ const all=[...(own?[own]:[]),...others];
+ host.innerHTML=`<div class="story-person" onclick="chooseStoryUpload()"><div class="story-ring"><div class="story-inner"><div class="story-avatar story-add">${esc((me.name||'K')[0].toUpperCase())}</div></div></div><small>Your story</small></div>`+
+ all.map(g=>`<div class="story-person" onclick="openStoryGroup(${g.user.id})"><div class="story-ring"><div class="story-inner"><div class="story-avatar">${esc((g.user.name||'K')[0].toUpperCase())}</div></div></div><small>${esc(g.user.name)}</small></div>`).join('');
+ window.storyGroups=all;
+}
+function chooseStoryUpload(){
+ const old=$('storyFile');if(old)old.remove();
+ const f=document.createElement('input');f.type='file';f.id='storyFile';f.accept='image/*,video/*';if(capture)f.setAttribute('capture','environment');f.style.display='none';document.body.appendChild(f);
+ f.onchange=async()=>{if(!f.files?.[0])return;try{const fd=new FormData();fd.append('file',f.files[0]);const up=await req('/api/upload',{method:'POST',body:fd});const caption=prompt('Story caption (optional):')||'';await req('/api/stories',{method:'POST',body:JSON.stringify({media_url:up.url,media_type:up.media_type,caption})});toast('Story shared for 24 hours');await loadStories();}catch(e){toast(e.message)}finally{f.remove()}};f.click();
+}
+function openStoryGroup(uid){
+ const g=(window.storyGroups||[]).find(x=>Number(x.user.id)===Number(uid));if(!g)return;
+ let idx=0;
+ const draw=()=>{const s=g.stories[idx];if(!s)return;let viewer=$('storyViewer');if(!viewer){viewer=document.createElement('div');viewer.id='storyViewer';viewer.className='story-viewer';document.body.appendChild(viewer)}
+ const media=s.media_type==='video'?`<video src="${esc(new URL(s.media_url,API).href)}" autoplay playsinline controls></video>`:`<img src="${esc(new URL(s.media_url,API).href)}" alt="Story">`;
+ viewer.innerHTML=`<div class="story-stage">${media}<div class="story-top"><b>${esc(g.user.name)}</b><small>${idx+1}/${g.stories.length}</small><button onclick="closeStoryViewer()">✕</button></div><div class="story-caption">${esc(s.caption||'')}</div><button class="story-like" onclick="likeStory(${s.id},this)">${s.liked?'❤️':'♡'} ${s.likes||0} Like</button><div style="position:absolute;inset:0;display:flex;z-index:1"><div style="width:35%" onclick="${idx>0?'storyPrev()':'void(0)'}"></div><div style="flex:1" onclick="storyNext()"></div></div></div>`;
+ window.currentStory={group:g,index:idx};};
+ window.storyNext=()=>{if(idx<g.stories.length-1){idx++;draw()}else closeStoryViewer()};window.storyPrev=()=>{if(idx>0){idx--;draw()}};draw();
+}
+function closeStoryViewer(){const v=$('storyViewer');if(v)v.remove();window.currentStory=null}
+async function likeStory(id,button){try{const d=await req('/api/stories/'+id+'/like',{method:'POST'});button.textContent=(d.liked?'❤️':'♡')+' '+d.likes+' Like';const groups=window.storyGroups||[];for(const g of groups)for(const s of g.stories)if(s.id===id){s.liked=d.liked;s.likes=d.likes}}catch(e){toast(e.message)}}
 
 async function loadFeed(){await renderFeed('all','Home feed 🌾')}
 async function loadFollowing(){await renderFeed('following','Following feed 🌱')}
@@ -693,20 +752,35 @@ async function openChat(id,name){
   <button class="secondary" onclick="loadMessages()">← Inbox</button>
   <div class="author" style="margin-top:14px"><div class="avatar">${esc((name||'K')[0].toUpperCase())}</div><b>${esc(name)}</b></div>
   <div id="chatMsgs" style="min-height:220px;max-height:55vh;overflow:auto;padding:8px 2px"></div>
-  <div class="row"><input id="chatText" maxlength="2000" placeholder="Write a message" onkeydown="if(event.key==='Enter')sendChat(${id},'${esc(name).replace(/'/g,'&#39;')}')"><button onclick="sendChat(${id},'${esc(name).replace(/'/g,'&#39;')}')">Send</button></div>
+  <div class="chat-compose">
+   <div class="row"><input id="chatText" maxlength="2000" placeholder="Write a message" onkeydown="if(event.key==='Enter')sendChat(${id},'${esc(name).replace(/'/g,'&#39;')}')"><button onclick="sendChat(${id},'${esc(name).replace(/'/g,'&#39;')}')">Send</button></div>
+   <div class="chat-tools">
+    <button class="secondary" onclick="pickChatMedia(${id},'${esc(name).replace(/'/g,'&#39;')}','image',false)">🖼 Gallery</button>
+    <button class="secondary" onclick="pickChatMedia(${id},'${esc(name).replace(/'/g,'&#39;')}','image',true)">📷 Camera</button>
+    <button class="secondary" onclick="pickChatMedia(${id},'${esc(name).replace(/'/g,'&#39;')}','video',true)">🎥 Video</button>
+    <button class="secondary" onclick="shareChatLocation(${id},'${esc(name).replace(/'/g,'&#39;')}')">📍 Location</button>
+   </div>
+  </div>
  </div>`;
- try{
-  const d=await req('/api/messages/'+id);
-  $('chatMsgs').innerHTML=d.messages.map(m=>`<div class="chat-bubble ${Number(m.sender_id)===Number(me.id)?'mine':''}"><div>${esc(m.body)}</div><small class="muted">${Number(m.sender_id)===Number(me.id)?'You':esc(m.sender_name)}</small></div>`).join('')||'<p class="muted">No messages yet. Say hello!</p>';
-  $('chatMsgs').scrollTop=$('chatMsgs').scrollHeight;
- }catch(e){toast(e.message)}
+ window.activeChat={id,name};await refreshChat(id);
 }
+function renderChatMessage(m){
+ const mine=Number(m.sender_id)===Number(me.id);let attachment='';
+ if(m.message_type==='location'&&m.location_lat!=null&&m.location_lng!=null){const url=`https://www.google.com/maps?q=${encodeURIComponent(m.location_lat+','+m.location_lng)}`;attachment=`<a class="chat-location" href="${url}" target="_blank" rel="noopener">📍 ${esc(m.location_label||'Shared location')} · Open map ↗</a>`}
+ else if(m.media_url){const src=esc(new URL(m.media_url,API).href);attachment=m.media_type==='video'?`<video class="chat-attachment" controls playsinline src="${src}"></video>`:`<img class="chat-attachment" loading="lazy" src="${src}" alt="Shared photo">`}
+ return `<div class="chat-bubble ${mine?'mine':''}">${attachment}${m.body?`<div>${esc(m.body)}</div>`:''}<small class="muted">${mine?'You':esc(m.sender_name||'Member')}</small></div>`;
+}
+async function refreshChat(id){try{const d=await req('/api/messages/'+id);const box=$('chatMsgs');if(!box)return;box.innerHTML=d.messages.map(renderChatMessage).join('')||'<p class="muted">No messages yet. Say hello!</p>';box.scrollTop=box.scrollHeight;}catch(e){toast(e.message)}}
 async function sendChat(id,name){
- try{
-  const body=$('chatText').value.trim();if(!body)throw Error('Write a message first');
-  await req('/api/messages',{method:'POST',body:JSON.stringify({receiver_id:id,body})});
-  openChat(id,name);
- }catch(e){toast(e.message)}
+ try{const body=$('chatText').value.trim();if(!body)throw Error('Write a message first');await req('/api/messages',{method:'POST',body:JSON.stringify({receiver_id:id,body})});$('chatText').value='';await refreshChat(id)}catch(e){toast(e.message)}
+}
+async function pickChatMedia(id,name,kind,capture=false){
+ const old=$('chatMediaFile');if(old)old.remove();const f=document.createElement('input');f.type='file';f.id='chatMediaFile';f.accept=kind==='image'?'image/*':'video/*';if(capture)f.setAttribute('capture','environment');f.style.display='none';document.body.appendChild(f);
+ f.onchange=async()=>{if(!f.files?.[0]){f.remove();return}try{const fd=new FormData();fd.append('file',f.files[0]);const up=await req('/api/upload',{method:'POST',body:fd});await req('/api/messages',{method:'POST',body:JSON.stringify({receiver_id:id,media_url:up.url,media_type:up.media_type})});await refreshChat(id);toast(kind==='image'?'Photo sent':'Video sent')}catch(e){toast(e.message)}finally{f.remove()}};f.click();
+}
+async function shareChatLocation(id,name){
+ if(!navigator.geolocation){toast('Location is not supported on this device');return}
+ toast('Getting your location…');navigator.geolocation.getCurrentPosition(async pos=>{try{await req('/api/messages',{method:'POST',body:JSON.stringify({receiver_id:id,location_lat:pos.coords.latitude,location_lng:pos.coords.longitude,location_label:'Shared live location'})});await refreshChat(id);toast('Location shared')}catch(e){toast(e.message)}},err=>toast(err.code===1?'Location permission denied':'Could not get location. Try again.'),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
 }
 
 async function loadProfile(){
@@ -749,64 +823,6 @@ async function saveProfile(){
   $('headerUser').textContent=me.name+' · '+me.role;
   toast('Profile updated');
   loadProfile();
- }catch(e){toast(e.message)}
-}
-
-async function loadAdmin(){
- if(me.role!=='admin'){
-  $('main').innerHTML=`
-  <div class="card">
-   <h2>Admin setup</h2>
-   <p>Only the first account can claim admin access, and only while no admin exists. Do this only on your private test installation.</p>
-   <button onclick="claimAdmin()">Make my account admin</button>
-  </div>`;
-  return;
- }
-
- try{
-  const d=await req('/api/admin/stats');
-  const u=await req('/api/admin/users');
-  $('main').innerHTML=`
-  <div class="card">
-   <h2>Admin dashboard 🛡</h2>
-   <div class="row">
-    <div><h2>${d.users}</h2><span class="muted">Members</span></div>
-    <div><h2>${d.posts}</h2><span class="muted">Posts</span></div>
-    <div><h2>${d.groups}</h2><span class="muted">Groups</span></div>
-   </div>
-  </div>
-  <div class="card">
-   <h3>Members</h3>
-   ${u.users.map(x=>`
-    <div class="list-item">
-     <b>${esc(x.name)}</b>
-     <span class="muted">${esc(x.mobile)} · ${esc(x.role)}</span>
-     ${x.verified?' · ✓ Verified':` <button class="secondary" onclick="verifyUser(${x.id})">Verify</button>`}
-    </div>`).join('')}
-  </div>`;
- }catch(e){toast(e.message)}
-}
-
-async function claimAdmin(){
- const setup_key=prompt('Enter the private ADMIN_SETUP_KEY configured in Render:');
- if(!setup_key)return;
- try{
-  await req('/api/admin/make-me',{
-   method:'POST',
-   body:JSON.stringify({setup_key})
-  });
-  me.role='admin';
-  $('sideRole').textContent='admin';
-  toast('Admin access enabled');
-  loadAdmin();
- }catch(e){toast(e.message)}
-}
-
-async function verifyUser(id){
- try{
-  await req('/api/admin/verify/'+id,{method:'POST'});
-  toast('Member verified');
-  loadAdmin();
  }catch(e){toast(e.message)}
 }
 

@@ -311,7 +311,12 @@ class GroupIn(BaseModel):
 
 class MessageIn(BaseModel):
     receiver_id: int
-    body: str = Field(min_length=1, max_length=2000)
+    body: str = Field(default="", max_length=2000)
+    media_url: str = Field(default="", max_length=500)
+    media_type: str = Field(default="text", max_length=20)
+    location_lat: Optional[float] = None
+    location_lng: Optional[float] = None
+    location_label: str = Field(default="", max_length=250)
 
 
 class AdminSetupIn(BaseModel):
@@ -755,7 +760,7 @@ def message_inbox(authorization: Optional[str] = Header(None)):
             continue
         result.append({
             "user": public_user(other),
-            "last_message": last.get("body", ""),
+            "last_message": last.get("body", "") or ("📍 Location" if last.get("message_type") == "location" else ("📷 Photo" if last.get("media_type") == "image" else ("🎥 Video" if last.get("media_type") == "video" else "Attachment"))),
             "last_message_at": last.get("created_at", ""),
             "last_sender_id": last.get("sender_id"),
         })
@@ -794,8 +799,10 @@ def get_messages(other_id: int, authorization: Optional[str] = Header(None)):
 def send_message(data: MessageIn, authorization: Optional[str] = Header(None)):
     user = user_from_header(authorization)
     body = data.body.strip()
-    if not body:
-        raise HTTPException(400, "Message cannot be empty")
+    media_type = data.media_type if data.media_type in ("text", "image", "video") else "text"
+    has_location = data.location_lat is not None and data.location_lng is not None
+    if not body and not data.media_url and not has_location:
+        raise HTTPException(400, "Write a message, attach a photo/video or share location")
     if data.receiver_id == int(user["id"]):
         raise HTTPException(400, "You cannot message yourself")
     if not get_doc("users", data.receiver_id):
@@ -806,9 +813,85 @@ def send_message(data: MessageIn, authorization: Optional[str] = Header(None)):
         "sender_id": user["id"],
         "receiver_id": data.receiver_id,
         "body": body,
+        "media_url": data.media_url.strip(),
+        "media_type": media_type,
+        "message_type": "location" if has_location else (media_type if data.media_url else "text"),
+        "location_lat": data.location_lat if has_location else None,
+        "location_lng": data.location_lng if has_location else None,
+        "location_label": data.location_label.strip(),
         "created_at": now(),
     })
     return {"id": mid, "ok": True}
+
+
+# --------------------------------------------------
+# STORIES (24-HOUR FARMER STORIES)
+# --------------------------------------------------
+
+class StoryIn(BaseModel):
+    media_url: str = Field(min_length=1, max_length=500)
+    media_type: str = "image"
+    caption: str = Field(default="", max_length=500)
+
+
+@app.get("/api/stories")
+def get_stories(authorization: Optional[str] = Header(None)):
+    viewer = user_from_header(authorization)
+    rows = collection_docs("stories")
+    cutoff = datetime.utcnow().timestamp() - 24 * 60 * 60
+    alive = []
+    for story in rows:
+        try:
+            created = datetime.fromisoformat(str(story.get("created_at", "")).replace("Z", "+00:00")).timestamp()
+        except Exception:
+            continue
+        if created >= cutoff:
+            author = get_doc("users", story.get("user_id")) or {}
+            likes = list(fs().collection("story_likes").where("story_id", "==", int(story["id"])).stream())
+            alive.append({
+                "id": int(story["id"]), "media_url": story.get("media_url", ""),
+                "media_type": story.get("media_type", "image"), "caption": story.get("caption", ""),
+                "created_at": story.get("created_at", ""), "author": public_user(author),
+                "likes": len(likes), "liked": fs().collection("story_likes").document(f"{viewer['id']}_{story['id']}").get().exists,
+            })
+    alive.sort(key=lambda x: x.get("created_at", ""))
+    grouped = {}
+    for story in alive:
+        uid = int(story["author"]["id"])
+        if uid not in grouped:
+            grouped[uid] = {"user": story["author"], "stories": []}
+        grouped[uid]["stories"].append(story)
+    result = list(grouped.values())
+    result.sort(key=lambda x: (int(x["user"]["id"]) != int(viewer["id"]), x["stories"][-1]["created_at"]), reverse=False)
+    return {"story_users": result}
+
+
+@app.post("/api/stories")
+def create_story(data: StoryIn, authorization: Optional[str] = Header(None)):
+    user = user_from_header(authorization)
+    if data.media_type not in ("image", "video"):
+        raise HTTPException(400, "Story must be a photo or video")
+    sid = new_id("stories")
+    fs().collection("stories").document(str(sid)).set({
+        "id": sid, "user_id": user["id"], "media_url": data.media_url.strip(),
+        "media_type": data.media_type, "caption": data.caption.strip(), "created_at": now(),
+    })
+    return {"id": sid, "ok": True}
+
+
+@app.post("/api/stories/{story_id}/like")
+def like_story(story_id: int, authorization: Optional[str] = Header(None)):
+    user = user_from_header(authorization)
+    story = get_doc("stories", story_id)
+    if not story:
+        raise HTTPException(404, "Story not found")
+    ref = fs().collection("story_likes").document(f"{user['id']}_{story_id}")
+    if ref.get().exists:
+        ref.delete(); liked = False
+    else:
+        ref.set({"user_id": user["id"], "story_id": story_id, "created_at": now()}); liked = True
+    count = len(list(fs().collection("story_likes").where("story_id", "==", story_id).stream()))
+    return {"liked": liked, "likes": count}
 
 
 # --------------------------------------------------
