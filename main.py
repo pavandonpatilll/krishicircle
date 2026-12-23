@@ -575,7 +575,20 @@ def users(q: str = "", authorization: Optional[str] = Header(None)):
         or query in str(u.get("district", "")).lower()
     ]
     rows.sort(key=lambda u: int(u.get("id", 0)), reverse=True)
-    return {"users": [public_user(u) for u in rows[:50]]}
+    follows = collection_docs("follows")
+    viewer_id = int(user_from_header(authorization)["id"])
+    result = []
+    for item in rows[:50]:
+        uid = int(item["id"])
+        public = public_user(item)
+        public["is_following"] = any(
+            int(f.get("follower_id", -1)) == viewer_id
+            and int(f.get("following_id", -1)) == uid for f in follows
+        )
+        public["followers"] = sum(1 for f in follows if int(f.get("following_id", -1)) == uid)
+        public["following"] = sum(1 for f in follows if int(f.get("follower_id", -1)) == uid)
+        result.append(public)
+    return {"users": result}
 
 
 @app.post("/api/users/{user_id}/follow")
@@ -613,11 +626,24 @@ def profile(user_id: int, authorization: Optional[str] = Header(None)):
     follows = collection_docs("follows")
     followers = sum(1 for f in follows if int(f.get("following_id", -1)) == user_id)
     following = sum(1 for f in follows if int(f.get("follower_id", -1)) == user_id)
+    is_following = any(
+        int(f.get("follower_id", -1)) == int(viewer["id"])
+        and int(f.get("following_id", -1)) == user_id
+        for f in follows
+    )
+    is_followed_by = any(
+        int(f.get("follower_id", -1)) == user_id
+        and int(f.get("following_id", -1)) == int(viewer["id"])
+        for f in follows
+    )
     return {
         "user": public_user(user),
         "posts": [post_dict(p, viewer["id"]) for p in posts[:50]],
         "followers": followers,
         "following": following,
+        "is_following": is_following,
+        "is_followed_by": is_followed_by,
+        "is_self": int(viewer["id"]) == user_id,
     }
 
 
@@ -705,6 +731,37 @@ def join_group(group_id: int, authorization: Optional[str] = Header(None)):
 # --------------------------------------------------
 # PRIVATE MESSAGES
 # --------------------------------------------------
+
+@app.get("/api/messages/inbox")
+def message_inbox(authorization: Optional[str] = Header(None)):
+    """Return one latest-message row per person in the current user's inbox."""
+    user = user_from_header(authorization)
+    uid = int(user["id"])
+    rows = collection_docs("messages")
+    conversations = {}
+    for message in rows:
+        sender_id = int(message.get("sender_id", -1))
+        receiver_id = int(message.get("receiver_id", -1))
+        if uid not in (sender_id, receiver_id):
+            continue
+        other_id = receiver_id if sender_id == uid else sender_id
+        previous = conversations.get(other_id)
+        if previous is None or message.get("created_at", "") > previous.get("created_at", ""):
+            conversations[other_id] = message
+    result = []
+    for other_id, last in conversations.items():
+        other = get_doc("users", other_id)
+        if not other:
+            continue
+        result.append({
+            "user": public_user(other),
+            "last_message": last.get("body", ""),
+            "last_message_at": last.get("created_at", ""),
+            "last_sender_id": last.get("sender_id"),
+        })
+    result.sort(key=lambda row: row.get("last_message_at", ""), reverse=True)
+    return {"conversations": result}
+
 
 @app.get("/api/messages/{other_id}")
 def get_messages(other_id: int, authorization: Optional[str] = Header(None)):

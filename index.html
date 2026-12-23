@@ -117,6 +117,29 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:#70a987;box-shado
 @media(max-width:900px){header{height:62px;padding:0 14px}.wrap{margin:14px auto calc(84px + env(safe-area-inset-bottom));padding:0 12px}.bottom{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;justify-content:space-around;gap:2px;padding:7px 4px calc(7px + env(safe-area-inset-bottom));background:#fffffff2;border-top:1px solid #e2ebe5;backdrop-filter:blur(18px);box-shadow:0 -6px 22px #173d240c}.bottom button{flex:1;min-width:0;min-height:48px;padding:5px 2px;border-radius:10px;background:transparent;color:#426050;font-size:11px;line-height:1.35}.bottom button:active{background:#eaf6ee}.panel,.card{padding:15px;border-radius:16px}}
 @media(max-width:560px){header{height:58px;gap:8px}.brand{font-size:19px}#headerUser{font-size:11px;max-width:34vw}.admin-shortcut{font-size:11px;padding:6px 8px;min-height:34px}.wrap{padding:0 9px;margin-top:10px}.auth{margin:16px auto;padding:20px}.row{gap:7px;flex-wrap:wrap}.row>*{min-width:calc(50% - 4px)}.actions{justify-content:space-between}.actions button{flex:1;font-size:12px;padding:7px 5px}.post-media{max-height:390px}.bottom button{font-size:10px}.stat,.panel{min-width:0}}
 @media(max-width:380px){.brand{font-size:17px}#headerUser{max-width:29vw}.admin-shortcut{font-size:10px;padding:5px 6px}.bottom button{font-size:9px}}
+
+/* Instagram-style Reels, inbox and public profiles */
+.reels-feed{height:calc(100vh - 112px);min-height:520px;overflow-y:auto;scroll-snap-type:y mandatory;border-radius:18px;background:#101812}
+.reel-card{height:calc(100vh - 112px);min-height:520px;position:relative;scroll-snap-align:start;overflow:hidden;background:#101812;color:#fff}
+.reel-video{width:100%;height:100%;object-fit:contain;background:#101812}
+.reel-shade{position:absolute;inset:35% 0 0;background:linear-gradient(transparent,#000b);pointer-events:none}
+.reel-info{position:absolute;left:16px;right:82px;bottom:22px;z-index:2;color:#fff}
+.reel-info b{font-size:15px}.reel-info p{margin:7px 0 0;white-space:pre-wrap;font-size:14px}
+.reel-actions{position:absolute;right:12px;bottom:25px;z-index:3;display:flex;flex-direction:column;gap:13px;align-items:center}
+.reel-comments{position:absolute;z-index:5;left:0;right:0;bottom:0;max-height:55%;overflow:auto;background:#fff;color:#1d3025;border-radius:18px 18px 0 0;padding:14px}.reel-comments-inner{max-width:100%}
+.reel-actions button{background:#17251dcc;color:#fff;border:1px solid #ffffff35;border-radius:50%;width:48px;height:48px;padding:0;font-size:19px}
+.reel-actions small{font-size:11px;color:#fff}
+.reel-follow{padding:5px 10px;min-height:30px;margin-left:8px;background:#ffffff22;border:1px solid #ffffff99;color:white}
+.inbox-row{display:flex;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line);cursor:pointer}
+.inbox-row:last-child{border-bottom:0}.inbox-row .inbox-copy{flex:1;min-width:0}
+.inbox-row .inbox-copy b,.inbox-row .inbox-copy span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-bubble{max-width:82%;padding:10px 13px;margin:7px 0;border-radius:15px;background:#eef4ef;overflow-wrap:anywhere}
+.chat-bubble.mine{margin-left:auto;background:#dff2e5}
+.profile-stats{display:flex;gap:22px;flex-wrap:wrap;margin:14px 0}
+.profile-stat b{display:block;font-size:18px}.profile-stat span{font-size:12px;color:var(--muted)}
+.profile-post-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.profile-post-grid .post-media{height:150px;max-height:150px;object-fit:cover;margin:0;border-radius:8px}
+@media(max-width:900px){.reels-feed,.reel-card{height:calc(100dvh - 150px);min-height:420px}.profile-post-grid .post-media{height:115px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 
 </style>
@@ -366,6 +389,8 @@ async function boot(){
 }
 
 function page(p){
+ if(reelObserver){reelObserver.disconnect();reelObserver=null;}
+ document.querySelectorAll('.reel-video').forEach(v=>v.pause());
  activePage=p;
  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===p));
  const pages={
@@ -436,7 +461,64 @@ async function renderFeed(kind,title){
 
 async function loadFeed(){await renderFeed('all','Home feed 🌾')}
 async function loadFollowing(){await renderFeed('following','Following feed 🌱')}
-async function loadReels(){await renderFeed('reels','Reels & videos ▶')}
+let reelObserver=null;
+async function loadReels(){
+ $('main').innerHTML=`<div class="card"><h2>Reels ▶</h2><p class="muted">Swipe up or down to watch farming videos.</p></div><div id="reelsFeed" class="reels-feed"><div class="empty">Loading reels…</div></div>`;
+ const d=await req('/api/feed?kind=reels');
+ const feed=$('reelsFeed');
+ if(!d.posts.length){feed.innerHTML='<div class="empty">No videos yet. Share a farming video from Home feed to start Reels.</div>';return;}
+ feed.innerHTML=d.posts.map(p=>{
+  const src=new URL(p.media_url,API).href;
+  const own=me&&Number(p.author.id)===Number(me.id);
+  return `<article class="reel-card" data-reel="${p.id}">
+   <video class="reel-video" src="${esc(src)}" playsinline loop muted preload="metadata"></video>
+   <div class="reel-shade"></div>
+   <div class="reel-info"><b onclick="openPublicProfile(${p.author.id})">@${esc(p.author.name)} ${p.author.verified?'✓':''}</b>
+    ${!own?`<button class="reel-follow" onclick="followFromReel(${p.author.id},this)">${p.author.is_following?'Following':'+ Follow'}</button>`:''}
+    <p>${esc(p.body||'')}</p><small>${esc(p.author.role||'Farmer')} · ${esc(p.author.village||p.author.district||'KrishiCircle')}</small></div>
+   <div class="reel-actions">
+    <button onclick="likeReel(${p.id},this)" aria-label="Like">${p.liked?'❤️':'♡'}</button><small>${p.likes||0}</small>
+    <button onclick="toggleReelComments(${p.id})" aria-label="Comments">💬</button><small>${p.comments||0}</small>
+    <button onclick="shareReel(${p.id})" aria-label="Share">↗</button><small>Share</small>
+    ${own?`<button onclick="deletePost(${p.id})" aria-label="Delete">🗑</button>`:''}
+   </div><div id="comments-${p.id}" class="reel-comments hidden"></div>
+  </article>`;
+ }).join('');
+ if(reelObserver)reelObserver.disconnect();
+ reelObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{
+  const video=entry.target.querySelector('video');
+  if(entry.isIntersecting && entry.intersectionRatio>=.65){video.play().catch(()=>{});}
+  else video.pause();
+ }),{root:feed,threshold:[.2,.65,.9]});
+ feed.querySelectorAll('.reel-card').forEach(card=>reelObserver.observe(card));
+}
+async function likeReel(id,button){
+ try{
+  const d=await req('/api/posts/'+id+'/like',{method:'POST'});
+  button.textContent=d.liked?'❤️':'♡';
+  const count=button.nextElementSibling;if(count)count.textContent=d.likes;
+ }catch(e){toast(e.message)}
+}
+async function followFromReel(id,button){
+ try{const d=await req('/api/users/'+id+'/follow',{method:'POST'});button.textContent=d.following?'Following':'+ Follow';}
+ catch(e){toast(e.message)}
+}
+async function toggleReelComments(id){
+ const box=$('comments-'+id);box.classList.toggle('hidden');
+ if(box.dataset.loaded)return;
+ try{
+  const d=await req('/api/posts/'+id+'/comments');
+  box.innerHTML=`<div class="reel-comments-inner"><button class="secondary" onclick="$('comments-${id}').classList.add('hidden')">Close ✕</button>`+
+   d.comments.map(c=>`<p><b>${esc(c.name)}</b> ${esc(c.body)}</p>`).join('')+
+   `<input id="comment-${id}" placeholder="Add a comment" maxlength="1000"><button onclick="commentPost(${id})">Send</button></div>`;
+  box.dataset.loaded='1';
+ }catch(e){toast(e.message)}
+}
+async function shareReel(id){
+ const url=location.href.split('#')[0]+'?reel='+id;
+ try{if(navigator.share)await navigator.share({title:'KrishiCircle Reel',url});else{await navigator.clipboard.writeText(url);toast('Reel link copied');}}
+ catch(e){if(e.name!=='AbortError')toast('Unable to share this reel');}
+}
 
 async function publish(){
  try{
@@ -504,36 +586,56 @@ async function commentPost(id){
 }
 
 async function loadPeople(){
- $('main').innerHTML=`
- <div class="card">
-  <h2>Find farmers & agriculture people</h2>
-  <input id="peopleQ" placeholder="Search name, village or district" oninput="searchPeople()">
- </div>
- <div id="peopleList"></div>`;
+ $('main').innerHTML=`<div class="card"><h2>Find farmers & agriculture people</h2><input id="peopleQ" placeholder="Search name, village or district" oninput="searchPeople()"></div><div id="peopleList"></div>`;
  await searchPeople();
 }
-
 async function searchPeople(){
  const q=$('peopleQ')?.value||'';
  try{
   const d=await req('/api/users?q='+encodeURIComponent(q));
-  $('peopleList').innerHTML=d.users.filter(u=>u.id!==me.id).map(u=>`
-   <div class="card row">
+  $('peopleList').innerHTML=d.users.filter(u=>Number(u.id)!==Number(me.id)).map(u=>`
+   <div class="card row" style="cursor:pointer" onclick="openPublicProfile(${u.id})">
     <div class="avatar">${esc((u.name||'K')[0].toUpperCase())}</div>
-    <div><b>${esc(u.name)} ${u.verified?'✓':''}</b>
+    <div style="flex:1"><b>${esc(u.name)} ${u.verified?'✓':''}</b>
      <div class="muted">${esc(u.role)} · ${esc(u.village)} ${esc(u.district)}</div>
+     <div class="muted">${u.followers||0} followers · ${u.following||0} following</div>
     </div>
-    <button onclick="followUser(${u.id})">Follow</button>
-    <button class="secondary" onclick="openChat(${u.id},'${esc(u.name).replace(/'/g,'&#39;')}')">Message</button>
+    <button onclick="event.stopPropagation();followUser(${u.id},this)">${u.is_following?'Following':'Follow'}</button>
+    <button class="secondary" onclick="event.stopPropagation();openChat(${u.id},'${esc(u.name).replace(/'/g,'&#39;')}')">Message</button>
    </div>`).join('')||'<div class="card empty">No members found.</div>';
  }catch(e){toast(e.message)}
 }
-
-async function followUser(id){
+async function followUser(id,button){
  try{
   const d=await req('/api/users/'+id+'/follow',{method:'POST'});
+  if(button)button.textContent=d.following?'Following':'Follow';
   toast(d.following?'Following member':'Unfollowed member');
  }catch(e){toast(e.message)}
+}
+async function openPublicProfile(id){
+ try{
+  const d=await req('/api/profile/'+id);
+  const u=d.user, own=Number(u.id)===Number(me.id);
+  $('main').innerHTML=`
+   <div class="card">
+    <button class="secondary" onclick="page('people')">← Back to people</button>
+    <div class="author" style="margin-top:16px"><div class="avatar" style="width:58px;height:58px">${esc((u.name||'K')[0].toUpperCase())}</div><div><h2 style="margin:0">${esc(u.name)} ${u.verified?'✓':''}</h2><span class="pill">${esc(u.role)}</span></div></div>
+    <div class="profile-stats">
+     <div class="profile-stat"><b>${d.posts.length}</b><span>Posts shown</span></div>
+     <div class="profile-stat"><b>${d.followers}</b><span>Followers</span></div>
+     <div class="profile-stat"><b>${d.following}</b><span>Following</span></div>
+    </div>
+    <p>${esc(u.bio||'No bio added yet.')}</p>
+    <p class="muted">📍 ${esc([u.village,u.district,u.state].filter(Boolean).join(', ')||'Location not added')}</p>
+    ${!own?`<div class="row"><button onclick="followProfile(${u.id},this)">${d.is_following?'Following':(d.is_followed_by?'Follow back':'Follow')}</button><button class="secondary" onclick="openChat(${u.id},'${esc(u.name).replace(/'/g,'&#39;')}')">💬 Message</button></div>`:''}
+   </div>
+   <h2>Posts</h2>
+   ${d.posts.map(postCard).join('')||'<div class="card empty">No posts shared yet.</div>'}`;
+ }catch(e){toast(e.message)}
+}
+async function followProfile(id,button){
+ try{const d=await req('/api/users/'+id+'/follow',{method:'POST'});button.textContent=d.following?'Following':'Follow';}
+ catch(e){toast(e.message)}
 }
 
 async function loadGroups(){
@@ -575,33 +677,33 @@ async function joinGroup(id){
 }
 
 async function loadMessages(){
- $('main').innerHTML=`
- <div class="card">
-  <h2>Messages 💬</h2>
-  <p class="muted">To start a chat, find a member under Find people and tap Message.</p>
-  <div id="chatArea"></div>
- </div>`;
-}
-
-async function openChat(id,name){
- page('messages');
- $('chatArea').innerHTML=`
-  <h3>Chat with ${esc(name)}</h3>
-  <div id="chatMsgs" style="max-height:340px;overflow:auto"></div>
-  <input id="chatText" maxlength="2000" placeholder="Write a message">
-  <button onclick="sendChat(${id},'${esc(name).replace(/'/g,'&#39;')}')">Send</button>`;
-
+ $('main').innerHTML=`<div class="card"><h2>Messages 💬</h2><div id="inboxList"><div class="empty">Loading conversations…</div></div></div>`;
  try{
-  const d=await req('/api/messages/'+id);
-  $('chatMsgs').innerHTML=d.messages.map(m=>`<p><b>${esc(m.sender_name)}:</b> ${esc(m.body)}</p>`).join('')
-   ||'<p class="muted">No messages yet.</p>';
+  const d=await req('/api/messages/inbox');
+  $('inboxList').innerHTML=d.conversations.length?d.conversations.map(c=>`
+   <div class="inbox-row" onclick="openChat(${c.user.id},'${esc(c.user.name).replace(/'/g,'&#39;')}')">
+    <div class="avatar">${esc((c.user.name||'K')[0].toUpperCase())}</div>
+    <div class="inbox-copy"><b>${esc(c.user.name)} ${c.user.verified?'✓':''}</b><span class="muted">${esc(c.last_message)}</span></div>
+    <span class="muted">›</span>
+   </div>`).join(''):'<div class="empty">No conversations yet. Find a farmer and tap Message to start chatting.</div>';
  }catch(e){toast(e.message)}
 }
-
+async function openChat(id,name){
+ $('main').innerHTML=`<div class="card">
+  <button class="secondary" onclick="loadMessages()">← Inbox</button>
+  <div class="author" style="margin-top:14px"><div class="avatar">${esc((name||'K')[0].toUpperCase())}</div><b>${esc(name)}</b></div>
+  <div id="chatMsgs" style="min-height:220px;max-height:55vh;overflow:auto;padding:8px 2px"></div>
+  <div class="row"><input id="chatText" maxlength="2000" placeholder="Write a message" onkeydown="if(event.key==='Enter')sendChat(${id},'${esc(name).replace(/'/g,'&#39;')}')"><button onclick="sendChat(${id},'${esc(name).replace(/'/g,'&#39;')}')">Send</button></div>
+ </div>`;
+ try{
+  const d=await req('/api/messages/'+id);
+  $('chatMsgs').innerHTML=d.messages.map(m=>`<div class="chat-bubble ${Number(m.sender_id)===Number(me.id)?'mine':''}"><div>${esc(m.body)}</div><small class="muted">${Number(m.sender_id)===Number(me.id)?'You':esc(m.sender_name)}</small></div>`).join('')||'<p class="muted">No messages yet. Say hello!</p>';
+  $('chatMsgs').scrollTop=$('chatMsgs').scrollHeight;
+ }catch(e){toast(e.message)}
+}
 async function sendChat(id,name){
  try{
-  const body=$('chatText').value.trim();
-  if(!body)throw Error('Write a message first');
+  const body=$('chatText').value.trim();if(!body)throw Error('Write a message first');
   await req('/api/messages',{method:'POST',body:JSON.stringify({receiver_id:id,body})});
   openChat(id,name);
  }catch(e){toast(e.message)}
