@@ -873,7 +873,14 @@ function installBackGuard(){
  });
 }
 
-boot().then(()=>installBackGuard());
+// First installation par Create Account screen dikhao.
+if (!token) {
+    showRegister();
+}
+
+// Saved login session ho toh directly Home Feed.
+boot();
+
 </script>
 </body>
 </html>
