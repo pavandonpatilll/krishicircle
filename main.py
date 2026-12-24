@@ -3,6 +3,9 @@ import hashlib
 import hmac
 import json
 import os
+import io
+import cloudinary
+import cloudinary.uploader
 import secrets
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +37,32 @@ FRONTEND_URL = os.getenv(
     "FRONTEND_URL",
     "https://krishicircle-frontend.onrender.com"
 ).rstrip("/")
+
+# --------------------------------------------------
+# CLOUDINARY CONFIGURATION
+# --------------------------------------------------
+
+def cloudinary_ready():
+    return all([
+        os.getenv("CLOUDINARY_CLOUD_NAME"),
+        os.getenv("CLOUDINARY_API_KEY"),
+        os.getenv("CLOUDINARY_API_SECRET"),
+    ])
+
+
+def configure_cloudinary():
+    if not cloudinary_ready():
+        raise HTTPException(
+            status_code=503,
+            detail="Cloudinary is not configured. Check Render environment variables."
+        )
+
+    cloudinary.config(
+        cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
+        api_key=os.getenv("CLOUDINARY_API_KEY"),
+        api_secret=os.getenv("CLOUDINARY_API_SECRET"),
+        secure=True,
+    )
 
 app = FastAPI(title="KrishiCircle API", version="2.0.0")
 
@@ -417,28 +446,72 @@ def logout(authorization: Optional[str] = Header(None)):
     return {"ok": True}
 
 
+
 # --------------------------------------------------
-# PHOTO AND VIDEO UPLOAD
-# Note: uploads are currently stored on the Render filesystem.
-# Use Cloudinary or Firebase Storage before production for durable media.
+# PHOTO AND VIDEO UPLOAD - CLOUDINARY
 # --------------------------------------------------
 
 @app.post("/api/upload")
-async def upload(file: UploadFile = File(...), authorization: Optional[str] = Header(None)):
+async def upload(
+    file: UploadFile = File(...),
+    authorization: Optional[str] = Header(None)
+):
     user_from_header(authorization)
+
     ext = Path(file.filename or "").suffix.lower()
-    allowed = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".webm", ".mov"}
+
+    allowed = {
+        ".jpg", ".jpeg", ".png", ".webp", ".gif",
+        ".mp4", ".webm", ".mov"
+    }
+
     if ext not in allowed:
-        raise HTTPException(400, "Only JPG, PNG, WEBP, GIF, MP4, WEBM and MOV files are allowed")
+        raise HTTPException(
+            400,
+            "Only JPG, PNG, WEBP, GIF, MP4, WEBM and MOV files are allowed"
+        )
+
     content = await file.read(50 * 1024 * 1024 + 1)
+
     if len(content) > 50 * 1024 * 1024:
         raise HTTPException(413, "File must be 50 MB or smaller")
+
     if not content:
         raise HTTPException(400, "The selected file is empty")
-    filename = secrets.token_hex(16) + ext
-    (UPLOAD_DIR / filename).write_bytes(content)
-    media_type = "video" if ext in {".mp4", ".webm", ".mov"} else "image"
-    return {"url": f"/uploads/{filename}", "media_type": media_type}
+
+    media_type = (
+        "video"
+        if ext in {".mp4", ".webm", ".mov"}
+        else "image"
+    )
+
+    try:
+        configure_cloudinary()
+
+        result = cloudinary.uploader.upload(
+            io.BytesIO(content),
+            resource_type="auto",
+            folder="krishicircle",
+        )
+
+        secure_url = result.get("secure_url")
+
+        if not secure_url:
+            raise RuntimeError("Cloudinary did not return a secure URL")
+
+        return {
+            "url": secure_url,
+            "media_type": media_type
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Media upload failed. Please try again."
+        )
 
 
 # --------------------------------------------------
