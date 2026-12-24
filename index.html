@@ -170,6 +170,24 @@ button:not(.secondary){background:linear-gradient(135deg,#16804b,#21a06a)}
 .chat-compose{position:sticky;bottom:0;background:#fff;padding:10px 0 2px;border-top:1px solid var(--line)}
 @media(max-width:600px){.stories-panel{padding:12px 9px}.story-person{flex-basis:68px}.story-ring{width:60px;height:60px}.story-stage{height:90dvh}.chat-compose .row{flex-wrap:nowrap}.chat-compose .row>*{min-width:0}.chat-tools button{flex:1}}
 
+
+/* White-first feature controls and polished Stories/Reels interactions */
+:root{--pale:#fff;--bg:#f5f7f6;--line:#e5eae7}
+nav button.active,nav button:hover{background:#fff;color:#176b42;border:1px solid #dfe9e2;box-shadow:0 3px 12px #173d240c}
+.bottom button{background:#fff;color:#426050;border:1px solid transparent}
+.bottom button:active,.bottom button:focus-visible{background:#fff;color:#176b42;border-color:#dfe9e2}
+button.secondary,.actions button,.chat-tools button{background:#fff!important;color:#315b43!important;border:1px solid #e1e9e4!important;box-shadow:0 2px 8px #173d2408}
+.story-upload-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.story-upload-actions button{min-height:34px;padding:6px 9px;font-size:12px}
+.story-person:focus-visible{outline:2px solid #16804b;outline-offset:4px;border-radius:12px}
+.reel-card{cursor:pointer;touch-action:pan-y}
+.reel-video{cursor:pointer}
+.reel-actions button{background:#ffffffed!important;color:#1b5e3a!important;border:1px solid #ffffff!important;box-shadow:0 4px 14px #0003}
+.reel-actions small{ text-shadow:0 1px 4px #000 }
+.reel-info{pointer-events:none}.reel-info b,.reel-info button{pointer-events:auto}
+.story-stage{border:1px solid #ffffff26}
+@media(max-width:600px){.stories-head{align-items:flex-start;gap:8px}.story-upload-actions{justify-content:flex-end}.story-upload-actions .muted{display:none}}
+
 </style>
 </head>
 <body>
@@ -407,6 +425,7 @@ async function boot(){
   $('sideRole').textContent=me.role;
   $('sideAvatar').textContent=(me.name||'K')[0].toUpperCase();
   page('feed');
+  installBackGuard();
  }catch(e){
   token='';
   localStorage.removeItem('krishicircle_token');
@@ -464,7 +483,7 @@ function postCard(p){
 async function renderFeed(kind,title){
  $('main').innerHTML=`
  <div class="card stories-panel">
-  <div class="stories-head"><b>🌈 Farmer Stories</b><span class="muted">24 hours</span></div>
+  <div class="stories-head"><b>🌈 Farmer Stories</b><div class="story-upload-actions"><button class="secondary" type="button" onclick="chooseStoryUpload(true)">📷 Camera</button><button class="secondary" type="button" onclick="chooseStoryUpload(false)">🖼 Gallery</button><span class="muted">24h</span></div></div>
   <div id="storiesStrip" class="stories-strip"><div class="muted">Loading stories…</div></div>
  </div>
  <div class="card">
@@ -501,7 +520,7 @@ async function loadStories(){
  all.map(g=>`<div class="story-person" onclick="openStoryGroup(${g.user.id})"><div class="story-ring"><div class="story-inner"><div class="story-avatar">${esc((g.user.name||'K')[0].toUpperCase())}</div></div></div><small>${esc(g.user.name)}</small></div>`).join('');
  window.storyGroups=all;
 }
-function chooseStoryUpload(){
+function chooseStoryUpload(capture=false){
  const old=$('storyFile');if(old)old.remove();
  const f=document.createElement('input');f.type='file';f.id='storyFile';f.accept='image/*,video/*';if(capture)f.setAttribute('capture','environment');f.style.display='none';document.body.appendChild(f);
  f.onchange=async()=>{if(!f.files?.[0])return;try{const fd=new FormData();fd.append('file',f.files[0]);const up=await req('/api/upload',{method:'POST',body:fd});const caption=prompt('Story caption (optional):')||'';await req('/api/stories',{method:'POST',body:JSON.stringify({media_url:up.url,media_type:up.media_type,caption})});toast('Story shared for 24 hours');await loadStories();}catch(e){toast(e.message)}finally{f.remove()}};f.click();
@@ -530,7 +549,7 @@ async function loadReels(){
   const src=new URL(p.media_url,API).href;
   const own=me&&Number(p.author.id)===Number(me.id);
   return `<article class="reel-card" data-reel="${p.id}">
-   <video class="reel-video" src="${esc(src)}" playsinline loop muted preload="metadata"></video>
+   <video class="reel-video" src="${esc(src)}" playsinline loop muted preload="metadata" onclick="toggleReelPlayback(this)"></video>
    <div class="reel-shade"></div>
    <div class="reel-info"><b onclick="openPublicProfile(${p.author.id})">@${esc(p.author.name)} ${p.author.verified?'✓':''}</b>
     ${!own?`<button class="reel-follow" onclick="followFromReel(${p.author.id},this)">${p.author.is_following?'Following':'+ Follow'}</button>`:''}
@@ -539,6 +558,7 @@ async function loadReels(){
     <button onclick="likeReel(${p.id},this)" aria-label="Like">${p.liked?'❤️':'♡'}</button><small>${p.likes||0}</small>
     <button onclick="toggleReelComments(${p.id})" aria-label="Comments">💬</button><small>${p.comments||0}</small>
     <button onclick="shareReel(${p.id})" aria-label="Share">↗</button><small>Share</small>
+    <button class="reel-sound" onclick="toggleReelSound(this)" aria-label="Turn sound on">🔇</button><small>Sound</small>
     ${own?`<button onclick="deletePost(${p.id})" aria-label="Delete">🗑</button>`:''}
    </div><div id="comments-${p.id}" class="reel-comments hidden"></div>
   </article>`;
@@ -547,10 +567,25 @@ async function loadReels(){
  reelObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{
   const video=entry.target.querySelector('video');
   if(entry.isIntersecting && entry.intersectionRatio>=.65){video.play().catch(()=>{});}
-  else video.pause();
+  else {video.pause();video.muted=true;const sound=entry.target.querySelector('.reel-sound');if(sound){sound.textContent='🔇';sound.setAttribute('aria-label','Turn sound on');}}
  }),{root:feed,threshold:[.2,.65,.9]});
  feed.querySelectorAll('.reel-card').forEach(card=>reelObserver.observe(card));
 }
+function toggleReelPlayback(video){
+ if(!video)return;
+ if(video.paused){video.play().catch(()=>toast('Video play nahi ho paya'));}
+ else video.pause();
+}
+function toggleReelSound(button){
+ const card=button.closest('.reel-card');const video=card?.querySelector('video');if(!video)return;
+ const turnOn=video.muted;
+ document.querySelectorAll('.reel-video').forEach(v=>{if(v!==video)v.muted=true;});
+ video.muted=!turnOn;
+ if(turnOn)video.play().catch(()=>{});
+ button.textContent=video.muted?'🔇':'🔊';
+ button.setAttribute('aria-label',video.muted?'Turn sound on':'Turn sound off');
+}
+
 async function likeReel(id,button){
  try{
   const d=await req('/api/posts/'+id+'/like',{method:'POST'});
@@ -826,7 +861,19 @@ async function saveProfile(){
  }catch(e){toast(e.message)}
 }
 
-boot();
+// Keep Android/WebView Back inside KrishiCircle instead of leaving the app unexpectedly.
+let backGuardReady=false;
+function installBackGuard(){
+ if(backGuardReady)return;backGuardReady=true;
+ try{history.pushState({krishiCircle:true},'',location.pathname+location.search+'#krishicircle');}catch(e){}
+ window.addEventListener('popstate',()=>{
+  if(token && activePage!=='feed'){page('feed');}
+  else toast(token?'KrishiCircle open hai. App band karne ke liye Android Back dobara dabayein.':'KrishiCircle login screen par hain.');
+  try{history.pushState({krishiCircle:true},'',location.pathname+location.search+'#krishicircle');}catch(e){}
+ });
+}
+
+boot().then(()=>installBackGuard());
 </script>
 </body>
 </html>
